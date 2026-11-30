@@ -1,0 +1,1 @@
+Test build of Xtreme-Cleaning Partner from commit b086f8d (2026-11-30 14:27 UTC). Demo mode: 1. Install on Android: download the APK on the phone, open it and allow installing from this source.
