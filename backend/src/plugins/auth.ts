@@ -35,7 +35,7 @@ export function requireAuth(c: Container, ...roles: UserRole[]) {
       // Office and staff accounts can't book: say so plainly instead of a generic refusal.
       if (roles.length === 1 && roles[0] === "customer") {
         throw forbidden(
-          `This number is set up as an Xtreme ${user.role === "admin" ? "office" : "staff"} account, so it can't book or pay. Sign in with a customer number to book.`,
+          `This number is set up as an Xtreme ${user.role === "admin" ? "office" : user.role === "supplier" ? "supplier" : "staff"} account, so it can't book or pay. Sign in with a customer number to book.`,
           "customer_only",
         );
       }

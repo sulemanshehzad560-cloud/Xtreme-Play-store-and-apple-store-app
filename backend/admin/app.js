@@ -111,9 +111,9 @@ $("#code-form").addEventListener("submit", async (e) => {
   $("#login-error").textContent = "";
   try {
     const s = await api("/auth/otp/verify", { body: { phone, code: $("#code").value } });
-    if (s.user.role !== "admin") {
+    if (s.user.role !== "admin" && s.user.role !== "supplier") {
       await api("/auth/logout", { body: { refreshToken: s.refreshToken } }).catch(() => {});
-      throw new Error("This number is not an admin account.");
+      throw new Error("This number doesn't have dashboard access.");
     }
     saveSession(s);
     start();
@@ -455,6 +455,7 @@ async function staffForm(s) {
   const v = (k) => esc(s?.[k] ?? "");
   const login = s?.login;
   const history = s ? await api(`/admin/audit?targetType=staff&targetId=${s.id}&limit=20`).catch(() => []) : [];
+  const supplierList = await api("/admin/suppliers").catch(() => []);
   $("#modal").classList.add("wide");
   modal(
     `<h2>${s ? `Edit ${esc(s.displayName)}` : "Add staff member"}</h2>
@@ -476,8 +477,10 @@ async function staffForm(s) {
        <label>Email<input name="email" type="email" value="${v("email")}" /></label>
        <label>Job title<input name="jobTitle" value="${v("jobTitle")}" placeholder="e.g. Senior cleaner" /></label>
        <label>Team<input name="teamName" value="${v("teamName")}" placeholder="e.g. Gold Team" /></label>
-       <label>Works for<select name="isSupplier"><option value="false" ${s?.isSupplier ? "" : "selected"}>Xtreme (own staff)</option><option value="true" ${s?.isSupplier ? "selected" : ""}>Third-party supplier: customer numbers hidden</option></select></label>
-       <label>Supplier company<input name="supplierCompany" value="${v("supplierCompany")}" placeholder="Only for suppliers, e.g. Sparkle Partners LLC" /></label>
+       <label>Works for<select name="supplierId"><option value="">Xtreme (own staff)</option>${supplierList
+         .filter((x) => x.active || x.id === s?.supplierId)
+         .map((x) => `<option value="${x.id}" ${s?.supplierId === x.id ? "selected" : ""}>Supplier: ${esc(x.name)} (customer numbers hidden)</option>`)
+         .join("")}</select><small class="muted">Add supplier companies in the Suppliers tab.</small></label>
        <label>Emergency contact name<input name="emergencyContactName" value="${v("emergencyContactName")}" /></label>
        <label>Emergency contact phone<input name="emergencyContactPhone" value="${v("emergencyContactPhone")}" /></label>
        <label>Joined on<input name="joinedOn" type="date" value="${v("joinedOn")}" /></label>
@@ -509,8 +512,7 @@ async function staffForm(s) {
         notes: form.get("notes") || null,
         skills: form.getAll("skills"),
         notifyNewOrders: form.get("notifyNewOrders") === "true",
-        isSupplier: form.get("isSupplier") === "true",
-        supplierCompany: form.get("supplierCompany") || null,
+        supplierId: form.get("supplierId") || null,
       };
       if (s) {
         await api(`/admin/staff/${s.id}`, { method: "PATCH", body: { ...body, active: form.get("active") === "true" } });
@@ -1194,6 +1196,8 @@ const PAGE_SUB = {
   promotions: "First-booking offers and promo codes",
   messages: "Customer chats: automatic answers and your replies",
   staff: "Team members, sign-in and alerts",
+  suppliers: "Supplier companies and their dashboard logins",
+  supplier: "Completed jobs, hours and ratings for this supplier's team",
   customers: "Customer accounts",
   payments: "Card payments, cash deposits and refunds",
   admin: "Access, company details and connected services",
@@ -1206,7 +1210,7 @@ document.querySelectorAll(".tab").forEach((t) =>
     document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("hidden", p.id !== `tab-${t.dataset.tab}`));
     $("#page-title").textContent = t.querySelector("span").nextSibling.textContent.trim();
     $("#page-sub").textContent = PAGE_SUB[t.dataset.tab] ?? "";
-    $("#kpis").classList.toggle("hidden", t.dataset.tab !== "board");
+    $("#kpis").classList.toggle("hidden", t.dataset.tab !== "board" || document.body.classList.contains("mode-supplier"));
     if (t.dataset.tab === "customers") loadCustomers().catch((e) => toast(e.message));
     if (t.dataset.tab === "calls") loadCalls().catch((e) => toast(e.message));
     if (t.dataset.tab === "subscriptions") loadSubscriptions().catch((e) => toast(e.message));
@@ -1214,6 +1218,8 @@ document.querySelectorAll(".tab").forEach((t) =>
     if (t.dataset.tab === "promotions") loadPromotions().catch((e) => toast(e.message));
     if (t.dataset.tab === "messages") loadThreads().catch((e) => toast(e.message));
     if (t.dataset.tab === "admin") loadAdminTab().catch((e) => toast(e.message));
+    if (t.dataset.tab === "suppliers") loadSuppliers().catch((e) => toast(e.message));
+    if (t.dataset.tab === "supplier") loadSupplierView().catch((e) => toast(e.message));
     if (t.dataset.tab === "map") {
       if (!map) {
         map = L.map("map").setView([24.4539, 54.3773], 11);
@@ -1345,10 +1351,241 @@ function connectRealtime() {
   });
 }
 
+
+// ------------------------------------------------------------------ suppliers & supplier view
+
+const sup = { list: [], id: null };
+
+function showTab(name) {
+  document.querySelector(`.tab[data-tab="${name}"]`)?.click();
+}
+
+/** Admin ⇄ supplier view. In supplier view an admin sees exactly what that supplier sees. */
+function setMode(mode, supplierId) {
+  const supplier = mode === "supplier";
+  document.body.classList.toggle("mode-supplier", supplier);
+  document.querySelectorAll("#mode-switch button").forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
+  sessionStorage.setItem("xtreme.mode", mode);
+  if (supplierId) {
+    sup.id = supplierId;
+    sessionStorage.setItem("xtreme.supplier", supplierId);
+  }
+  showTab(supplier ? "supplier" : "board");
+}
+document.querySelectorAll("#mode-switch button").forEach((b) => b.addEventListener("click", () => setMode(b.dataset.mode)));
+$("#sup-back").addEventListener("click", () => setMode("admin"));
+
+/** From / to for the chosen period, in Abu Dhabi time. */
+function supPeriod() {
+  const v = $("#sup-period").value;
+  const now = new Date();
+  const local = new Date(now.getTime() + 4 * 3600e3);
+  const atMidnight = (y, m, d) => new Date(Date.UTC(y, m, d) - 4 * 3600e3);
+  const y = local.getUTCFullYear();
+  const m = local.getUTCMonth();
+  if (v === "month") return { from: atMidnight(y, m, 1), to: atMidnight(y, m + 1, 1) };
+  if (v === "last-month") return { from: atMidnight(y, m - 1, 1), to: atMidnight(y, m, 1) };
+  if (v === "year") return { from: atMidnight(y, 0, 1), to: atMidnight(y + 1, 0, 1) };
+  return { from: new Date(now.getTime() - Number(v) * 86400e3), to: new Date(now.getTime() + 60e3) };
+}
+
+function supQuery(extra = {}) {
+  const { from, to } = supPeriod();
+  const q = new URLSearchParams({ from: from.toISOString(), to: to.toISOString(), ...extra });
+  if (session.user.role === "admin") q.set("supplierId", sup.id);
+  return q;
+}
+
+const stars = (n) => (n == null ? '<span class="muted">—</span>' : `<span class="stars">${"★".repeat(Math.round(n))}${"☆".repeat(5 - Math.round(n))}</span> ${Number(n).toFixed(1)}`);
+
+async function loadSupplierView() {
+  if (session.user.role === "admin") {
+    sup.list = await api("/admin/suppliers");
+    if (!sup.list.length) {
+      $("#sup-banner").textContent = "No suppliers yet. Add one in Admin → Suppliers, then link their staff to it.";
+      $("#sup-banner").classList.remove("hidden");
+      ["#sup-kpis", "#sup-staff", "#sup-jobs"].forEach((id) => ($(id).innerHTML = ""));
+      $("#sup-pick").innerHTML = "";
+      return;
+    }
+    if (!sup.list.some((x) => x.id === sup.id)) sup.id = sup.list[0].id;
+    sessionStorage.setItem("xtreme.supplier", sup.id);
+    $("#sup-pick").innerHTML = sup.list.map((x) => `<option value="${x.id}" ${x.id === sup.id ? "selected" : ""}>${esc(x.name)}${x.active ? "" : " (paused)"}</option>`).join("");
+    $("#sup-banner").innerHTML = `You're seeing what <b>${esc(sup.list.find((x) => x.id === sup.id).name)}</b> sees. Nothing here can be changed.`;
+    $("#sup-banner").classList.remove("hidden");
+  }
+  const status = $("#sup-status").value;
+  const [o, staff, jobs] = await Promise.all([
+    api(`/supplier/overview?${supQuery()}`),
+    api(`/supplier/staff?${supQuery()}`),
+    api(`/supplier/jobs?${supQuery({ limit: "300", ...(status ? { status } : {}) })}`),
+  ]);
+  $("#page-title").textContent = o.supplier.name;
+  $("#sup-kpis").innerHTML = [
+    [o.jobs.completed, "Jobs completed"],
+    [`${o.jobs.hoursWorked} h`, "Hours worked"],
+    [o.jobs.averageRating == null ? "—" : `${o.jobs.averageRating.toFixed(1)} ★`, `Average rating (${o.jobs.ratings} reviews)`],
+    [o.jobs.inProgress, "Jobs live now"],
+    [o.jobs.upcoming, "Upcoming jobs"],
+    [`${o.staff.active}`, `Active staff (${(o.staff.byStatus.available ?? 0) + (o.staff.byStatus.en_route ?? 0) + (o.staff.byStatus.on_job ?? 0)} on duty)`],
+  ]
+    .map(([v, l]) => `<div class="kpi"><b>${esc(v)}</b><span>${esc(l)}</span></div>`)
+    .join("");
+  $("#sup-staff").innerHTML = staff.length
+    ? `<tr><th>Name</th><th>Status</th><th>Jobs completed</th><th>Hours</th><th>Rating</th><th>Last job</th></tr>${staff
+        .map(
+          (s) => `<tr><td><b>${esc(s.displayName)}</b><br><small class="muted">${esc(s.employeeCode)}${s.jobTitle ? ` · ${esc(s.jobTitle)}` : ""}${s.active ? "" : " · inactive"}</small></td>
+          <td><span class="pill" style="background:${STAFF_COLOR[s.status]}22;color:${STAFF_COLOR[s.status]}">${esc(STAFF_LABEL[s.status] ?? s.status)}</span></td>
+          <td><b>${s.completedJobs}</b></td><td>${s.hoursWorked}</td><td>${stars(s.averageRating)}${s.ratings ? ` <small class="muted">(${s.ratings})</small>` : ""}</td>
+          <td>${s.lastCompletedAt ? when(s.lastCompletedAt) : '<span class="muted">—</span>'}</td></tr>`,
+        )
+        .join("")}`
+    : '<tr><td class="muted">No staff are linked to this supplier yet. Xtreme links staff from Staff → Edit → Works for.</td></tr>';
+  $("#sup-jobs").innerHTML = jobs.jobs.length
+    ? `<tr><th>Job</th><th>When</th><th>Area</th><th>Team</th><th>Status</th><th>Rating</th></tr>${jobs.jobs
+        .map(
+          (j) => `<tr><td><b>${esc(j.reference)}</b><br><small class="muted">${esc(j.service)} · ${esc(j.propertySize)} ${esc(j.propertyType)}</small></td>
+          <td>${when(j.scheduledAt)}${j.completedAt ? `<br><small class="muted">done ${when(j.completedAt)}</small>` : ""}</td>
+          <td>${esc(j.area)}</td><td>${j.team.map((m) => esc(m.displayName) + (m.isLead ? " ★" : "")).join(", ")}</td>
+          <td><span class="pill ${esc(j.status)}">${esc(LABEL[j.status] ?? j.status)}</span></td>
+          <td>${j.rating ? stars(j.rating) : '<span class="muted">—</span>'}${j.comment ? `<br><small class="muted">“${esc(j.comment)}”</small>` : ""}</td></tr>`,
+        )
+        .join("")}${jobs.total > jobs.jobs.length ? `<tr><td colspan="6" class="muted">Showing ${jobs.jobs.length} of ${jobs.total}. Download the CSV for all of them.</td></tr>` : ""}`
+    : '<tr><td class="muted">No jobs in this period.</td></tr>';
+}
+["#sup-period", "#sup-status"].forEach((id) => $(id).addEventListener("change", () => loadSupplierView().catch((e) => toast(e.message))));
+$("#sup-pick").addEventListener("change", (e) => {
+  sup.id = e.target.value;
+  loadSupplierView().catch((err) => toast(err.message));
+});
+$("#sup-csv").addEventListener("click", async () => {
+  try {
+    const status = $("#sup-status").value;
+    let res = await fetch(`/v1/supplier/jobs.csv?${supQuery(status ? { status } : {})}`, { headers: { Authorization: `Bearer ${session.accessToken}` } });
+    if (res.status === 401) {
+      await refresh();
+      res = await fetch(`/v1/supplier/jobs.csv?${supQuery(status ? { status } : {})}`, { headers: { Authorization: `Bearer ${session.accessToken}` } });
+    }
+    if (!res.ok) throw new Error("Couldn't download the jobs");
+    const url = URL.createObjectURL(await res.blob());
+    const a = Object.assign(document.createElement("a"), { href: url, download: "supplier-jobs.csv" });
+    a.click();
+    URL.revokeObjectURL(url);
+  } catch (e) {
+    toast(e.message);
+  }
+});
+
+async function loadSuppliers() {
+  sup.list = await api("/admin/suppliers");
+  $("#suppliers-table").innerHTML = sup.list.length
+    ? `<tr><th>Supplier</th><th>Contact</th><th>Active staff</th><th>Completed this month</th><th>Logins</th><th></th></tr>${sup.list
+        .map(
+          (x) => `<tr><td><b>${esc(x.name)}</b>${x.active ? "" : ' <span class="pill cancelled">paused</span>'}</td>
+          <td>${esc(x.contactName ?? "—")}${x.contactPhone ? `<br><small class="muted">${esc(x.contactPhone)}</small>` : ""}${x.email ? `<br><small class="muted">${esc(x.email)}</small>` : ""}</td>
+          <td>${x.activeStaff}</td><td>${x.completedThisMonth}</td><td>${x.logins}</td>
+          <td class="actions"><button class="btn gold small" data-view-sup="${x.id}">View as supplier</button>
+            <button class="btn outline small" data-logins-sup="${x.id}">Logins</button>
+            <button class="btn outline small" data-edit-sup="${x.id}">Edit</button></td></tr>`,
+        )
+        .join("")}`
+    : '<tr><td class="muted">No suppliers yet. Add one, then link their staff from Staff → Edit → Works for.</td></tr>';
+}
+$("#suppliers-table").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  const find = (id) => sup.list.find((x) => x.id === id);
+  if (b.dataset.viewSup) setMode("supplier", b.dataset.viewSup);
+  if (b.dataset.editSup) supplierForm(find(b.dataset.editSup));
+  if (b.dataset.loginsSup) supplierLogins(find(b.dataset.loginsSup)).catch((err) => toast(err.message));
+});
+$("#add-supplier").addEventListener("click", () => supplierForm(null));
+
+function supplierForm(x) {
+  const v = (k) => esc(x?.[k] ?? "");
+  modal(
+    `<h2>${x ? `Edit ${esc(x.name)}` : "Add supplier"}</h2>
+     <div class="form-grid">
+       <label class="full">Company name<input name="name" required minlength="2" value="${v("name")}" placeholder="e.g. Sparkle Partners LLC" /></label>
+       <label>Contact person<input name="contactName" value="${v("contactName")}" /></label>
+       <label>Contact phone<input name="contactPhone" value="${v("contactPhone")}" /></label>
+       <label>Email<input name="email" type="email" value="${v("email")}" /></label>
+       ${x ? `<label>Status<select name="active"><option value="true" ${x.active ? "selected" : ""}>Active</option><option value="false" ${x.active ? "" : "selected"}>Paused (their logins stop working)</option></select></label>` : ""}
+       <label class="full">Internal notes<textarea name="notes" rows="3">${v("notes")}</textarea></label>
+     </div>
+     <div class="modal-actions"><button class="btn outline" value="cancel" formnovalidate>Close</button><button class="btn primary">${x ? "Save changes" : "Add supplier"}</button></div>`,
+    async (form) => {
+      const body = {
+        name: form.get("name"),
+        contactName: form.get("contactName") || null,
+        contactPhone: form.get("contactPhone") || null,
+        email: form.get("email") || null,
+        notes: form.get("notes") || null,
+      };
+      if (x) {
+        const active = form.get("active") === "true";
+        if (!active && x.active) await sure({ title: `Pause ${x.name}?`, message: "Their logins stop working straight away. Their staff keep working jobs as normal.", confirm: "Pause supplier", danger: true });
+        await api(`/admin/suppliers/${x.id}`, { method: "PATCH", body: { ...body, active } });
+        toast("Supplier saved");
+      } else {
+        await api("/admin/suppliers", { body });
+        toast("Supplier added. Now link their staff and give them a login.");
+      }
+      await loadSuppliers();
+    },
+  );
+}
+
+async function supplierLogins(x) {
+  const logins = await api(`/admin/suppliers/${x.id}/logins`);
+  modal(
+    `<h2>${esc(x.name)}: dashboard logins</h2>
+     <p class="muted">They sign in at this same address with their mobile number and a code, and only see their own staff, jobs and ratings. They never see customers' names, numbers, exact addresses or prices.</p>
+     <table class="table">${
+       logins.length
+         ? logins.map((l) => `<tr><td><b>${esc(l.fullName ?? "—")}</b></td><td>${esc(l.phone ?? "")}</td><td>${when(l.createdAt)}</td><td><button type="button" class="btn danger small" data-remove-login="${l.id}">Remove</button></td></tr>`).join("")
+         : '<tr><td class="muted">No logins yet.</td></tr>'
+     }</table>
+     <h3 class="section-title">Add a login</h3>
+     <div class="form-grid">
+       <label>Full name<input name="fullName" required minlength="2" /></label>
+       <label>Mobile number<input name="phone" required placeholder="050 123 4567" /></label>
+     </div>
+     <div class="modal-actions"><button class="btn outline" value="cancel" formnovalidate>Close</button><button class="btn primary">Add login</button></div>`,
+    async (form) => {
+      await api(`/admin/suppliers/${x.id}/logins`, { body: { fullName: form.get("fullName"), phone: form.get("phone") } });
+      toast("Login added. They can sign in with their mobile number now.");
+      await loadSuppliers();
+    },
+  );
+  document.querySelectorAll("[data-remove-login]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      try {
+        await sure({ title: "Remove this login?", message: "They are signed out and can no longer open the supplier view.", confirm: "Remove", danger: true });
+        await api(`/admin/suppliers/${x.id}/logins/${b.dataset.removeLogin}`, { method: "DELETE" });
+        toast("Login removed");
+        $("#modal").close();
+        await loadSuppliers();
+      } catch (e) {
+        toast(e.message);
+      }
+    }),
+  );
+}
+
 async function start() {
   $("#login").classList.add("hidden");
   $("#app").classList.remove("hidden");
   $("#me-name").textContent = session.user.fullName ?? session.user.phone;
+  if (session.user.role === "supplier") {
+    // Supplier logins only ever see their own team; the server enforces it too.
+    document.body.classList.add("mode-supplier", "supplier-login");
+    $("#me-name").textContent = `${session.user.fullName ?? session.user.phone} · Supplier`;
+    showTab("supplier");
+    return;
+  }
+  $("#mode-switch").classList.remove("hidden");
+  if (sessionStorage.getItem("xtreme.mode") === "supplier") setMode("supplier", sessionStorage.getItem("xtreme.supplier"));
   await loadAll().catch((e) => toast(e.message));
   connectRealtime();
   loadThreads().catch(() => {});

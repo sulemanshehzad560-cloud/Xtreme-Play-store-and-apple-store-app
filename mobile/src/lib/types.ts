@@ -1,4 +1,4 @@
-export type Role = "customer" | "staff" | "admin";
+export type Role = "customer" | "staff" | "admin" | "supplier";
 export type BookingStatus = "requested" | "confirmed" | "assigned" | "en_route" | "arrived" | "in_progress" | "completed" | "cancelled";
 export type StaffStatus = "off_duty" | "available" | "en_route" | "on_job" | "on_break";
 

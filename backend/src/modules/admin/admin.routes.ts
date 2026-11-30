@@ -155,6 +155,26 @@ export async function adminRoutes(app: FastifyInstance, c: Container) {
     // Third-party supplier working as Xtreme staff: never sees customers' phone numbers.
     isSupplier: z.boolean().optional(),
     supplierCompany: z.string().trim().max(80).nullish(),
+    /** The supplier company they work for; null makes them Xtreme's own staff. */
+    supplierId: z.uuid().nullish(),
+  };
+  /**
+   * Resolves who a staff member works for. `supplierId` wins; the older isSupplier +
+   * supplierCompany pair still works and is matched to (or creates) a supplier record.
+   */
+  const supplierLink = async (b: { isSupplier?: boolean | undefined; supplierCompany?: string | null | undefined; supplierId?: string | null | undefined }) => {
+    if (b.supplierId !== undefined) {
+      if (b.supplierId === null) return { isSupplier: false, supplierCompany: null, supplierId: null };
+      const sup = await c.suppliers.get(b.supplierId);
+      return { isSupplier: true, supplierCompany: sup.name, supplierId: sup.id };
+    }
+    if (b.isSupplier === false) return { isSupplier: false, supplierCompany: null, supplierId: null };
+    if (b.supplierCompany) {
+      const sup = await c.suppliers.findOrCreateByName(b.supplierCompany);
+      return { isSupplier: true, supplierCompany: sup.name, supplierId: sup.id };
+    }
+    if (b.supplierCompany === null) return { supplierCompany: null, supplierId: null, ...(b.isSupplier !== undefined ? { isSupplier: b.isSupplier } : {}) };
+    return b.isSupplier !== undefined ? { isSupplier: b.isSupplier } : {};
   };
   const staffPassword = z.string().min(8, "Use at least 8 characters").max(100);
   const optionalPhone = (v: string | null | undefined) => (v ? normalizePhone(v, c.env.OTP_DEFAULT_REGION) : v);
@@ -169,9 +189,10 @@ export async function adminRoutes(app: FastifyInstance, c: Container) {
       },
     },
     async (req, reply) => {
-      const { phone, emergencyContactPhone, password, ...rest } = req.body;
+      const { phone, emergencyContactPhone, password, isSupplier, supplierCompany, supplierId, ...rest } = req.body;
       const created = await c.staff.create({
         ...rest,
+        ...(await supplierLink({ isSupplier, supplierCompany, supplierId })),
         skills: [...new Set(rest.skills)].sort(),
         phone: normalizePhone(phone, c.env.OTP_DEFAULT_REGION),
         emergencyContactPhone: optionalPhone(emergencyContactPhone),
@@ -194,11 +215,12 @@ export async function adminRoutes(app: FastifyInstance, c: Container) {
     },
     async (req) => {
       const before = await c.staff.detail(req.params.id);
-      const { phone, emergencyContactPhone, ...rest } = req.body;
+      const { phone, emergencyContactPhone, isSupplier, supplierCompany, supplierId, ...rest } = req.body;
       if (rest.skills) rest.skills = [...new Set(rest.skills)].sort();
       const newPhone = phone ? normalizePhone(phone, c.env.OTP_DEFAULT_REGION) : undefined;
       await c.staff.update(req.params.id, {
         ...rest,
+        ...(await supplierLink({ isSupplier, supplierCompany, supplierId })),
         ...(newPhone && newPhone !== before.phone ? { phone: newPhone } : {}),
         ...(emergencyContactPhone !== undefined ? { emergencyContactPhone: optionalPhone(emergencyContactPhone) } : {}),
       });

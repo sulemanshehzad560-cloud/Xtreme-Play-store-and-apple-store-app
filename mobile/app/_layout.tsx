@@ -55,8 +55,13 @@ function Gate() {
       .catch(() => undefined);
   }, [user?.id, user?.locale, lang]);
 
-  // A staff account has nothing to do in the customer app: sign it out and point to the staff app.
+  // Staff and supplier accounts have nothing to do in the customer app: sign them out and say where to go.
   useEffect(() => {
+    if (user?.role === "supplier") {
+      void signOut();
+      Alert.alert(t("Supplier account"), t("Suppliers sign in to the Xtreme dashboard on a computer to see their team."));
+      return;
+    }
     if (STAFF_APP || user?.role !== "staff") return;
     void signOut();
     Alert.alert(t("Staff account"), t("Staff sign in with the Xtreme Staff app."));
@@ -94,19 +99,21 @@ function Gate() {
   if (!chosen) return <LanguagePicker />;
   if (!ready) return <Loading />;
   const isStaff = user?.role === "staff";
+  // Supplier accounts are signed out above, in both apps; until then they only see guest screens.
+  const isSupplier = user?.role === "supplier";
   // Phone sign-ins start without a name: ask for name and date of birth before anything else.
-  const needsProfile = !!user && !isStaff && !user.fullName?.trim();
+  const needsProfile = !!user && !isStaff && !isSupplier && !user.fullName?.trim();
   // Guests browse the customer app without an account; sign-in opens on top when they book.
   // The staff app has nothing to browse, so it still opens on its sign-in screen. A staff account in
   // the customer app (being signed out above) browses as a guest meanwhile, so a screen is always open.
-  const guest = !STAFF_APP && (!user || isStaff);
+  const guest = !STAFF_APP && (!user || isStaff || isSupplier);
   // Screens read the palette and language when they render, so changing either remounts the navigator.
   // Arabic lays the whole app out right-to-left.
   return (
     <View style={{ flex: 1, direction: lang === "ar" ? "rtl" : "ltr" }}>
     <Stack key={`${dark ? "dark" : "light"}-${lang}`} screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
       {/* Listed first so guests start on the home screen, not the sign-in screen. */}
-      <Stack.Protected guard={guest || (!!user && !isStaff && !needsProfile)}>
+      <Stack.Protected guard={guest || (!!user && !isStaff && !isSupplier && !needsProfile)}>
         <Stack.Screen name="(app)" />
       </Stack.Protected>
       <Stack.Protected guard={!user}>

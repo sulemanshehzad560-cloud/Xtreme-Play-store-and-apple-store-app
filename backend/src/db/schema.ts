@@ -24,7 +24,8 @@ const createdAt = () => ts("created_at").notNull().defaultNow();
 
 // ---------------------------------------------------------------- enums
 
-export const userRole = pgEnum("user_role", ["customer", "staff", "admin"]);
+// supplier: a third-party supplier's manager, who sees their own staff and jobs in the dashboard.
+export const userRole = pgEnum("user_role", ["customer", "staff", "admin", "supplier"]);
 export const authProvider = pgEnum("auth_provider", ["phone", "google", "facebook", "apple"]);
 export const staffStatus = pgEnum("staff_status", ["off_duty", "available", "en_route", "on_job", "on_break"]);
 export const propertyType = pgEnum("property_type", ["apartment", "villa", "office", "restaurant"]);
@@ -65,6 +66,22 @@ export const devicePlatform = pgEnum("device_platform", ["ios", "android", "web"
 
 // ---------------------------------------------------------------- identity
 
+/** A third-party supplier company whose staff work Xtreme jobs. */
+export const suppliers = pgTable(
+  "suppliers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    contactName: text("contact_name"),
+    contactPhone: text("contact_phone"),
+    email: text("email"),
+    notes: text("notes"),
+    active: boolean("active").notNull().default(true),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("suppliers_name_unique").on(sql`lower(${t.name})`)],
+);
+
 export const users = pgTable(
   "users",
   {
@@ -82,6 +99,8 @@ export const users = pgTable(
     locale: text("locale").notNull().default("en"),
     marketingOptIn: boolean("marketing_opt_in").notNull().default(false),
     stripeCustomerId: text("stripe_customer_id"),
+    /** For supplier accounts: the supplier company whose staff and jobs they can see. */
+    supplierId: uuid("supplier_id").references(() => suppliers.id, { onDelete: "set null" }),
     blockedAt: ts("blocked_at"),
     deletedAt: ts("deleted_at"),
     createdAt: createdAt(),
@@ -210,6 +229,8 @@ export const staffProfiles = pgTable(
      */
     isSupplier: boolean("is_supplier").notNull().default(false),
     supplierCompany: text("supplier_company"),
+    /** The supplier company this staff member works for (null for Xtreme's own staff). */
+    supplierId: uuid("supplier_id").references(() => suppliers.id, { onDelete: "set null" }),
     status: staffStatus("status").notNull().default("off_duty"),
     statusChangedAt: ts("status_changed_at").notNull().defaultNow(),
     active: boolean("active").notNull().default(true),
@@ -221,7 +242,7 @@ export const staffProfiles = pgTable(
     lastLocationAt: ts("last_location_at"),
     createdAt: createdAt(),
   },
-  (t) => [uniqueIndex("staff_employee_code_unique").on(t.employeeCode), index("staff_status_idx").on(t.status)],
+  (t) => [uniqueIndex("staff_employee_code_unique").on(t.employeeCode), index("staff_status_idx").on(t.status), index("staff_supplier_idx").on(t.supplierId)],
 );
 
 export const locationPings = pgTable(

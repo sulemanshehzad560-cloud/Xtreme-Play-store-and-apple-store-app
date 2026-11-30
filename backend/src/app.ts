@@ -1,3 +1,4 @@
+import { supplierAdminRoutes, supplierPortalRoutes } from "./modules/suppliers/supplier.routes.js";
 import Fastify, { type FastifyInstance } from "fastify";
 import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
@@ -183,6 +184,8 @@ export async function buildApp(env: Env, overrides: ContainerOverrides = {}): Pr
       await v1.register(async (scoped) => meRoutes(scoped, c));
       await v1.register(async (scoped) => staffRoutes(scoped, c));
       await v1.register(async (scoped) => adminRoutes(scoped, c));
+      await v1.register(async (scoped) => supplierAdminRoutes(scoped, c));
+      await v1.register(async (scoped) => supplierPortalRoutes(scoped, c));
       await v1.register(async (scoped) => subscriptionRoutes(scoped, c));
       await v1.register(async (scoped) => promotionRoutes(scoped, c));
       await v1.register(async (scoped) => supportRoutes(scoped, c));

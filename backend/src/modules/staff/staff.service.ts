@@ -322,6 +322,7 @@ export function adminStaffView(s: typeof staffProfiles.$inferSelect) {
     active: s.active,
     isSupplier: s.isSupplier,
     supplierCompany: s.supplierCompany,
+    supplierId: s.supplierId,
     statusChangedAt: s.statusChangedAt.toISOString(),
     location:
       s.lastLat != null && s.lastLng != null && s.lastLocationAt
@@ -367,4 +368,5 @@ export interface StaffInput {
   notifyNewOrders?: boolean | undefined;
   isSupplier?: boolean | undefined;
   supplierCompany?: string | null | undefined;
+  supplierId?: string | null | undefined;
 }

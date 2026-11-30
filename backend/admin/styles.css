@@ -231,3 +231,17 @@ label.check input { width: 16px; height: 16px; padding: 0; }
 .listen-bar .muted { color: #a79e8d; }
 .listen-bar .dot { width: 10px; height: 10px; border-radius: 50%; background: #e5484d; animation: pulse 1.2s infinite; }
 @keyframes pulse { 50% { opacity: .3; } }
+
+/* Admin / supplier mode switch and the supplier view */
+.mode-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: #17140e; border: 1px solid #262117; border-radius: 12px; padding: 4px; margin: 12px 4px; }
+.mode-switch button { font: inherit; font-size: 12.5px; font-weight: 700; color: #b9b09f; background: transparent; border: 0; border-radius: 9px; padding: 8px 6px; cursor: pointer; }
+.mode-switch button.active { background: var(--gold-bright); color: #16130e; }
+.kpis.inline { padding: 0 0 6px; }
+.toolbar .grow, .grow { flex: 1; }
+.section-gap { margin-top: 22px; }
+.fine-print { font-size: 12px; margin-top: 10px; }
+body.mode-supplier .tab:not(.supplier-only) { display: none; }
+body:not(.mode-supplier) .tab.supplier-only { display: none; }
+body.supplier-login .admin-only-inline { display: none; }
+.stars { color: #C79A33; letter-spacing: 1px; }
+#sup-banner { margin-bottom: 14px; }

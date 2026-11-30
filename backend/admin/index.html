@@ -33,7 +33,13 @@
   <section id="app" class="shell hidden">
     <aside class="sidebar">
       <div class="side-brand"><img src="/brand/logo.png" alt="" /><div><b>Xtreme</b><small>Dispatch</small></div></div>
+      <!-- Admins choose whether they work as the office or look through a supplier's eyes. -->
+      <div id="mode-switch" class="mode-switch hidden" role="tablist" aria-label="Dashboard mode">
+        <button type="button" data-mode="admin" class="active">Admin</button>
+        <button type="button" data-mode="supplier">Supplier view</button>
+      </div>
       <nav>
+        <button class="tab supplier-only" data-tab="supplier"><span>▣</span>My team</button>
         <button class="tab active" data-tab="board"><span>▦</span>Dispatch board</button>
         <button class="tab" data-tab="map"><span>◎</span>Live map</button>
         <button class="tab" data-tab="subscriptions"><span>↻</span>Subscriptions</button>
@@ -41,6 +47,7 @@
         <button class="tab" data-tab="pricing"><span>¤</span>Prices</button>
         <button class="tab" data-tab="promotions"><span>%</span>Promotions</button>
         <button class="tab" data-tab="staff"><span>☺</span>Staff</button>
+        <button class="tab" data-tab="suppliers"><span>⛭</span>Suppliers</button>
         <button class="tab" data-tab="customers"><span>◉</span>Customers</button>
         <button class="tab" data-tab="calls"><span>☏</span>Calls <em id="calls-badge" class="badge hidden"></em></button>
         <button class="tab" data-tab="payments"><span>◈</span>Payments</button>
@@ -73,6 +80,42 @@
           <button class="btn primary" id="add-staff">+ Add staff member</button>
         </div>
         <table class="table" id="staff-table"></table>
+      </div>
+      <div id="tab-suppliers" class="tab-panel hidden">
+        <div class="toolbar">
+          <span class="muted grow">Third-party companies whose staff work your jobs. Give each a login so they can follow their own team.</span>
+          <button class="btn primary" id="add-supplier">+ Add supplier</button>
+        </div>
+        <table class="table" id="suppliers-table"></table>
+      </div>
+      <div id="tab-supplier" class="tab-panel hidden">
+        <div class="toolbar">
+          <select id="sup-pick" class="admin-only-inline" aria-label="Supplier"></select>
+          <select id="sup-period" aria-label="Period">
+            <option value="month">This month</option>
+            <option value="last-month">Last month</option>
+            <option value="7">Last 7 days</option>
+            <option value="30">Last 30 days</option>
+            <option value="year">This year</option>
+          </select>
+          <button class="btn outline" id="sup-csv">⬇ Download jobs (CSV)</button>
+          <button class="btn ghost admin-only-inline" id="sup-back">← Back to admin</button>
+        </div>
+        <div id="sup-banner" class="notice hidden"></div>
+        <div class="kpis inline" id="sup-kpis"></div>
+        <h3 class="section-title">Your staff</h3>
+        <table class="table" id="sup-staff"></table>
+        <div class="toolbar section-gap">
+          <h3 class="section-title grow" style="margin:0">Jobs</h3>
+          <select id="sup-status" aria-label="Job status">
+            <option value="">All jobs</option>
+            <option value="completed">Completed</option>
+            <option value="assigned,en_route,arrived,in_progress">Upcoming &amp; live</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+        </div>
+        <table class="table" id="sup-jobs"></table>
+        <p class="muted fine-print">Customers' names, phone numbers, exact addresses and prices aren't shown in the supplier view.</p>
       </div>
       <div id="tab-customers" class="tab-panel hidden">
         <div class="toolbar"><input id="customer-search" placeholder="Search customer name, phone or email…" /></div>

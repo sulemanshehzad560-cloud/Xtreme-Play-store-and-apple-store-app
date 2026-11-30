@@ -1023,4 +1023,6 @@ export const AR: Record<string, string> = {
   "Sign in to confirm your booking. Your choices are kept.": "سجّل الدخول لتأكيد حجزك. سنحتفظ باختياراتك.",
   "Staff account": "حساب موظف",
   "Staff sign in with the Xtreme Staff app.": "يسجّل الموظفون الدخول عبر تطبيق Xtreme Staff.",
+  "Supplier account": "حساب مورّد",
+  "Suppliers sign in to the Xtreme dashboard on a computer to see their team.": "يسجّل المورّدون الدخول إلى لوحة تحكم إكستريم من الكمبيوتر لمتابعة فريقهم.",
 };
