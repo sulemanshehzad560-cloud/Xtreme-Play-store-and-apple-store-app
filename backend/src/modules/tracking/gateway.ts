@@ -25,6 +25,13 @@ export async function attachRealtime(app: FastifyInstance, c: Container): Promis
     cors: { origin: c.env.CORS_ORIGINS.length ? c.env.CORS_ORIGINS : true },
     pingInterval: 20_000,
     pingTimeout: 20_000,
+    // WebSocket only, as the apps and the dashboard connect: no HTTP long-polling sessions,
+    // which cost a request every few seconds per client and are a favourite of bots.
+    transports: ["websocket"],
+    // Location updates and call signals are a few KB; anything bigger is not ours (default 1 MB).
+    maxHttpBufferSize: 100_000,
+    // A connection that doesn't finish its handshake is dropped quickly.
+    connectTimeout: 10_000,
   });
 
   // Several API instances share rooms through Redis.

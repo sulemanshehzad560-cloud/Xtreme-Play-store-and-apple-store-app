@@ -762,8 +762,26 @@ $("#wa-create").addEventListener("click", async () => {
   }
 });
 
+async function loadTraffic() {
+  const t = await api("/admin/traffic");
+  const busy = t.load.overloaded ? '<span class="state bad">Overloaded · shedding map tiles</span>' : t.load.cpuPercent > 70 ? '<span class="state no">Busy</span>' : '<span class="state ok">Normal</span>';
+  const n = (x) => Number(x).toLocaleString("en-US");
+  $("#traffic").innerHTML = `
+    <div class="svc"><b>Load right now</b>${busy}</div>
+    <div class="svc"><b>CPU (last 10 s)</b><small class="muted">100% = one full core</small><span>${t.load.cpuPercent}%</span></div>
+    <div class="svc"><b>Response delay</b><small class="muted">event loop, average · worst 1%</small><span>${t.load.lagMeanMs} ms · ${t.load.lagP99Ms} ms</span></div>
+    <div class="svc"><b>Memory</b><span>${t.memoryMb} MB</span></div>
+    <div class="svc"><b>Live connections</b><small class="muted">apps and dashboards, WebSocket only</small><span>${n(t.realtimeConnections)}</span></div>
+    <div class="svc"><b>Scanner probes blocked</b><small class="muted">.env, .git, WordPress, PHP…</small><span>${n(t.blocked.probes)}</span></div>
+    <div class="svc"><b>Bots and crawlers blocked</b><span>${n(t.blocked.bots)}</span></div>
+    <div class="svc"><b>Map tiles held back under load</b><span>${n(t.blocked.shed)}</span></div>
+    <p class="muted">Counted since the server started ${when(t.since)}. It counts as overloaded when responses are delayed more than ${n(t.load.overloadLagMs)} ms (server setting LOAD_SHED_LAG_MS).</p>`;
+}
+$("#refresh-traffic").addEventListener("click", () => loadTraffic().catch((err) => toast(err.message)));
+
 async function loadAdminTab() {
   loadDeploy().catch((e) => toast(e.message));
+  loadTraffic().catch((e) => toast(e.message));
   loadWhatsApp().catch((e) => toast(e.message));
   const [admins, company, system, audit] = await Promise.all([api("/admin/admins"), api("/admin/settings/company"), api("/admin/system"), api("/admin/audit?limit=80")]);
   $("#admins-table").innerHTML = `<tr><th>Name</th><th>Mobile</th><th>Since</th><th></th></tr>${admins

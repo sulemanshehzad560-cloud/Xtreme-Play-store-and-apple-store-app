@@ -17,6 +17,11 @@ export class RealtimeHub {
     this.io = io;
   }
 
+  /** Open live connections on this server (apps and dashboards). */
+  connections() {
+    return this.io?.engine.clientsCount ?? 0;
+  }
+
   emit(room: string | string[], event: string, payload: unknown) {
     this.io?.to(room).emit(event, payload);
   }

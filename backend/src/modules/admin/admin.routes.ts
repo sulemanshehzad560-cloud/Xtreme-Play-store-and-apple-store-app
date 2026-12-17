@@ -527,6 +527,11 @@ export async function adminRoutes(app: FastifyInstance, c: Container) {
 
   // IT: connected services, health and the audit trail
   r.get("/admin/system", { schema: { tags, summary: "Connected services and health checks" } }, async () => c.admin.system());
+  r.get("/admin/traffic", { schema: { tags, summary: "Server load (CPU, event-loop delay) and junk traffic turned away" } }, async () => ({
+    ...app.traffic.stats(),
+    realtimeConnections: c.hub.connections(),
+    memoryMb: Math.round(process.memoryUsage().rss / 1048576),
+  }));
   r.get(
     "/admin/audit",
     {

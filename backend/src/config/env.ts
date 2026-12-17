@@ -20,6 +20,8 @@ const EnvSchema = z.object({
   PORT: z.coerce.number().int().default(8080),
   HOST: z.string().default("0.0.0.0"),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
+  /** Event-loop delay (ms, p99) above which the server sheds map-tile requests to stay responsive. */
+  LOAD_SHED_LAG_MS: z.coerce.number().int().min(50).max(60_000).default(800),
   PUBLIC_URL: z.string().url().default("http://localhost:8080"),
   CORS_ORIGINS: csv,
 

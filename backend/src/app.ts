@@ -1,6 +1,6 @@
 import { supplierAdminRoutes, supplierPortalRoutes } from "./modules/suppliers/supplier.routes.js";
 import { staffSupportRoutes, ticketAdminRoutes, ticketRoutes } from "./modules/tickets/ticket.routes.js";
-import Fastify, { type FastifyInstance } from "fastify";
+import Fastify, { LogController, type FastifyInstance } from "fastify";
 import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
 import rateLimit from "@fastify/rate-limit";
@@ -14,6 +14,7 @@ import { jsonSchemaTransform, serializerCompiler, validatorCompiler } from "fast
 import { sql } from "drizzle-orm";
 import type { Env } from "./config/env.js";
 import { createContainer, type Container, type ContainerOverrides } from "./container.js";
+import { TrafficGuard } from "./lib/traffic-guard.js";
 import { adminRoutes } from "./modules/admin/admin.routes.js";
 import { promotionRoutes } from "./modules/promotions/promotion.routes.js";
 import { supportRoutes } from "./modules/support/support.routes.js";
@@ -34,11 +35,15 @@ import { voiceRoutes } from "./modules/calls/voice.routes.js";
 declare module "fastify" {
   interface FastifyInstance {
     container: Container;
+    traffic: TrafficGuard;
   }
 }
 
 export async function buildApp(env: Env, overrides: ContainerOverrides = {}): Promise<FastifyInstance> {
+  const traffic = new TrafficGuard({ overloadLagMs: env.LOAD_SHED_LAG_MS });
   const app = Fastify({
+    // Routine and junk requests (map tiles, health checks, scanners) get no log line each.
+    logController: new LogController({ disableRequestLogging: (req) => traffic.quiet(req) }),
     logger: {
       level: env.LOG_LEVEL,
       // Secrets and personal data never reach the logs.
@@ -70,6 +75,9 @@ export async function buildApp(env: Env, overrides: ContainerOverrides = {}): Pr
 
   const c = createContainer(env, app.log, overrides);
   app.decorate("container", c);
+  app.decorate("traffic", traffic);
+  // First of all hooks: scanners and bulk crawlers are turned away before any other work.
+  traffic.register(app);
   // Prices edited in the dashboard live in the database.
   await c.prices.load().catch((err) => app.log.error({ err }, "could not load prices; using defaults"));
   app.addHook("onClose", async () => {
