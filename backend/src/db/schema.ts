@@ -82,6 +82,54 @@ export const suppliers = pgTable(
   (t) => [uniqueIndex("suppliers_name_unique").on(sql`lower(${t.name})`)],
 );
 
+/**
+ * What Xtreme pays a supplier per staff hour (minor units, AED fils), from a date on. A job is
+ * charged at the rate in force on the day it was completed, so changing the rate never
+ * rewrites earlier statements.
+ */
+export const supplierRates = pgTable(
+  "supplier_rates",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    supplierId: uuid("supplier_id")
+      .notNull()
+      .references(() => suppliers.id, { onDelete: "cascade" }),
+    hourlyRateMinor: integer("hourly_rate_minor").notNull(),
+    /** YYYY-MM-DD, Abu Dhabi time. */
+    effectiveFrom: date("effective_from", { mode: "string" }).notNull(),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("supplier_rates_supplier_date_unique").on(t.supplierId, t.effectiveFrom), check("supplier_rates_rate_nonneg", sql`${t.hourlyRateMinor} >= 0`)],
+);
+
+// payment: money Xtreme paid the supplier. adjustment: a correction; positive adds to what
+// Xtreme owes (e.g. overtime, materials), negative takes off it (e.g. a penalty).
+export const supplierEntryKind = pgEnum("supplier_entry_kind", ["payment", "adjustment"]);
+
+/** Payments to a supplier and adjustments, for the statement of account. */
+export const supplierEntries = pgTable(
+  "supplier_entries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    supplierId: uuid("supplier_id")
+      .notNull()
+      .references(() => suppliers.id, { onDelete: "cascade" }),
+    kind: supplierEntryKind("kind").notNull(),
+    amountMinor: integer("amount_minor").notNull(),
+    /** YYYY-MM-DD, Abu Dhabi time. */
+    entryDate: date("entry_date", { mode: "string" }).notNull(),
+    reference: text("reference"),
+    note: text("note"),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("supplier_entries_supplier_date_idx").on(t.supplierId, t.entryDate),
+    check("supplier_entries_amount", sql`(${t.kind} = 'payment' and ${t.amountMinor} > 0) or (${t.kind} = 'adjustment' and ${t.amountMinor} <> 0)`),
+  ],
+);
+
 export const users = pgTable(
   "users",
   {

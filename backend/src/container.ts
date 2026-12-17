@@ -29,6 +29,8 @@ import { PaymentService } from "./modules/payments/payment.service.js";
 import { AdminService } from "./modules/admin/admin.service.js";
 import { StaffService } from "./modules/staff/staff.service.js";
 import { SupplierService } from "./modules/suppliers/supplier.service.js";
+import { AutoAssignService } from "./modules/bookings/auto-assign.js";
+import { SupplierAccountService } from "./modules/suppliers/supplier-accounts.js";
 import { PricingService, defaultPricing, pricing } from "./modules/catalog/pricing.js";
 import { PromotionService } from "./modules/promotions/promotion.service.js";
 import { SupportService } from "./modules/support/support.service.js";
@@ -52,6 +54,8 @@ export interface Container {
   bookings: BookingService;
   staff: StaffService;
   suppliers: SupplierService;
+  supplierAccounts: SupplierAccountService;
+  dispatch: AutoAssignService;
   prices: PricingService;
   users: UserService;
   hosted: HostedCardGateway;
@@ -171,6 +175,7 @@ export function createContainer(env: Env, log: FastifyBaseLogger, overrides: Con
   );
   const admin = new AdminService(db, tokens, env);
   const suppliers = new SupplierService(db, tokens, (...a) => admin.audit(...a));
+  const supplierAccounts = new SupplierAccountService(db, (...a) => admin.audit(...a));
   const prices = new PricingService(db, defaultPricing(0, env.SERVICE_FEE_PERCENT));
   const mailer = overrides.mailer ?? createMailer(env, log);
   const invoices = new InvoiceMailer(db, payments, notifications, mailer, { publicUrl: env.PUBLIC_URL }, log);
@@ -191,6 +196,10 @@ export function createContainer(env: Env, log: FastifyBaseLogger, overrides: Con
   payments.onPaid((bookingId) => promotions.onBookingPaid(bookingId));
   payments.onPaid((bookingId) => subscriptions.onBookingPaid(bookingId));
   payments.onPaid((bookingId) => bookings.confirmPaid(bookingId));
+  const dispatch = new AutoAssignService(db, bookings, { mode: env.DISPATCH_MODE }, (...a) => admin.audit(...a), log);
+  bookings.onStatusChange(async (booking, from) => {
+    await dispatch.onStatusChange(booking, from).catch((err: unknown) => log.error({ err }, "auto-assign failed"));
+  });
   payments.onPaid((bookingId) => invoices.sendIfDue(bookingId));
-  return { env, db, pool, hub, sms, push, verifiers, tokens, otp, auth, notifications, bookings, bookingPhotos, bookingContact, voice, calls, staff, suppliers, users, hosted, payments, admin, mailer, invoices, subscriptions, promotions, support, prices };
+  return { env, db, pool, hub, sms, push, verifiers, tokens, otp, auth, notifications, bookings, bookingPhotos, bookingContact, voice, calls, staff, suppliers, supplierAccounts, dispatch, users, hosted, payments, admin, mailer, invoices, subscriptions, promotions, support, prices };
 }

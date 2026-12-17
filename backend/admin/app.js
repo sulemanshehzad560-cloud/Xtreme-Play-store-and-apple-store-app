@@ -94,14 +94,92 @@ async function act(fn, ok) {
 // ------------------------------------------------------------------ login
 
 let phone = "";
+const otpBoxes = [...document.querySelectorAll("#otp input")];
+const busy = (btn, on) => {
+  btn.classList.toggle("loading", on);
+  btn.disabled = on;
+};
+const otpValue = () => otpBoxes.map((i) => i.value).join("");
+function setOtp(digits) {
+  otpBoxes.forEach((box, i) => (box.value = digits[i] ?? ""));
+  $("#code").value = otpValue();
+  otpBoxes[Math.min(digits.length, 5)].focus();
+  if (digits.length === 6) $("#code-form").requestSubmit();
+}
+otpBoxes.forEach((box, i) => {
+  box.addEventListener("input", () => {
+    const digits = box.value.replace(/\D/g, "");
+    $("#otp").classList.remove("bad");
+    // A pasted or autofilled code lands in one box: spread it out.
+    if (digits.length > 1) return setOtp((otpValue().slice(0, i) + digits).slice(0, 6));
+    box.value = digits;
+    $("#code").value = otpValue();
+    if (digits && i < 5) otpBoxes[i + 1].focus();
+    if (otpValue().length === 6) $("#code-form").requestSubmit();
+  });
+  box.addEventListener("keydown", (e) => {
+    if (e.key === "Backspace" && !box.value && i > 0) otpBoxes[i - 1].focus();
+    if (e.key === "ArrowLeft" && i > 0) otpBoxes[i - 1].focus();
+    if (e.key === "ArrowRight" && i < 5) otpBoxes[i + 1].focus();
+  });
+  box.addEventListener("paste", (e) => {
+    const digits = (e.clipboardData?.getData("text") ?? "").replace(/\D/g, "").slice(0, 6);
+    if (digits) {
+      e.preventDefault();
+      setOtp(digits);
+    }
+  });
+});
+
+let resendTimer = null;
+function startResendCountdown(seconds = 30) {
+  clearInterval(resendTimer);
+  let left = seconds;
+  $("#resend").disabled = true;
+  $("#resend").innerHTML = `Resend in <span id="resend-in">${left}</span>s`;
+  resendTimer = setInterval(() => {
+    left -= 1;
+    if (left > 0) return void ($("#resend-in").textContent = left);
+    clearInterval(resendTimer);
+    $("#resend").disabled = false;
+    $("#resend").textContent = "Resend code";
+  }, 1000);
+}
+function showStep(step) {
+  const code = step === "code";
+  $("#login-step-phone").classList.toggle("hidden", code);
+  $("#phone-form").classList.toggle("hidden", code);
+  $("#login-step-code").classList.toggle("hidden", !code);
+  $("#code-form").classList.toggle("hidden", !code);
+  $("#login-error").textContent = "";
+  if (code) {
+    setOtp("");
+    otpBoxes[0].focus();
+  } else $("#phone").focus();
+}
+async function sendCode() {
+  phone = (await api("/auth/otp/request", { body: { phone: $("#phone").value } })).phone;
+  $("#code-sent-to").textContent = phone;
+  startResendCountdown();
+}
 $("#phone-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   $("#login-error").textContent = "";
+  busy($("#send-code"), true);
   try {
-    phone = (await api("/auth/otp/request", { body: { phone: $("#phone").value } })).phone;
-    $("#phone-form").classList.add("hidden");
-    $("#code-form").classList.remove("hidden");
-    $("#code").focus();
+    await sendCode();
+    showStep("code");
+  } catch (err) {
+    $("#login-error").textContent = err.message;
+  } finally {
+    busy($("#send-code"), false);
+  }
+});
+$("#change-number").addEventListener("click", () => showStep("phone"));
+$("#resend").addEventListener("click", async () => {
+  try {
+    await sendCode();
+    toast("A new code is on its way");
   } catch (err) {
     $("#login-error").textContent = err.message;
   }
@@ -109,8 +187,14 @@ $("#phone-form").addEventListener("submit", async (e) => {
 $("#code-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   $("#login-error").textContent = "";
+  if (otpValue().length !== 6) {
+    $("#login-error").textContent = "Enter all 6 digits of the code.";
+    return;
+  }
+  if ($("#verify-code").disabled) return;
+  busy($("#verify-code"), true);
   try {
-    const s = await api("/auth/otp/verify", { body: { phone, code: $("#code").value } });
+    const s = await api("/auth/otp/verify", { body: { phone, code: otpValue() } });
     if (s.user.role !== "admin" && s.user.role !== "supplier") {
       await api("/auth/logout", { body: { refreshToken: s.refreshToken } }).catch(() => {});
       throw new Error("This number doesn't have dashboard access.");
@@ -119,6 +203,10 @@ $("#code-form").addEventListener("submit", async (e) => {
     start();
   } catch (err) {
     $("#login-error").textContent = err.message;
+    $("#otp").classList.add("bad");
+    setOtp("");
+  } finally {
+    busy($("#verify-code"), false);
   }
 });
 function logout() {
@@ -208,9 +296,9 @@ function renderBoard() {
   const term = $("#search").value.trim().toLowerCase();
   const match = (b) =>
     !term || [b.reference, b.customer?.fullName, b.customer?.phone, b.address.area, b.service.name].join(" ").toLowerCase().includes(term);
-  $("#board").innerHTML = COLUMNS.map(([title, inColumn]) => {
+  $("#board").innerHTML = COLUMNS.map(([title, inColumn], i) => {
     const items = state.bookings.filter((b) => inColumn(b) && match(b));
-    return `<div class="col"><h3>${esc(title)} <em>${items.length}</em></h3>${items.map(card).join("") || '<p class="muted" style="margin:6px">Nothing here</p>'}</div>`;
+    return `<div class="col c${i} ${items.length ? "" : "is-empty"}"><h3>${esc(title)} <em>${items.length}</em></h3>${items.map(card).join("") || '<p class="muted" style="margin:2px 6px 0">Nothing here</p>'}</div>`;
   }).join("");
 }
 
@@ -878,6 +966,8 @@ async function loadThreads() {
   const unread = chat.threads.reduce((n, t) => n + t.unread, 0);
   $("#msg-badge").textContent = unread;
   $("#msg-badge").classList.toggle("hidden", !unread);
+  $("#bell-badge").textContent = unread;
+  $("#bell-badge").classList.toggle("hidden", !unread);
   $("#chat-list").innerHTML = chat.threads.length
     ? chat.threads
         .map(
@@ -1210,6 +1300,10 @@ document.querySelectorAll(".tab").forEach((t) =>
     document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("hidden", p.id !== `tab-${t.dataset.tab}`));
     $("#page-title").textContent = t.querySelector("span").nextSibling.textContent.trim();
     $("#page-sub").textContent = PAGE_SUB[t.dataset.tab] ?? "";
+    $("#crumb").textContent = $("#page-title").textContent;
+    document.body.classList.remove("drawer-open");
+    document.querySelectorAll("#bottom-bar button").forEach((b) => b.classList.toggle("active", b.dataset.quick === `tab:${t.dataset.tab}`));
+    window.scrollTo({ top: 0 });
     $("#kpis").classList.toggle("hidden", t.dataset.tab !== "board" || document.body.classList.contains("mode-supplier"));
     if (t.dataset.tab === "customers") loadCustomers().catch((e) => toast(e.message));
     if (t.dataset.tab === "calls") loadCalls().catch((e) => toast(e.message));
@@ -1326,8 +1420,13 @@ function connectRealtime() {
     clearTimeout(pending);
     pending = setTimeout(() => loadAll().catch(() => {}), 600);
   };
-  socket.on("connect", () => $("#live-dot").classList.add("on"));
-  socket.on("disconnect", () => $("#live-dot").classList.remove("on"));
+  const live = (on) => {
+    $("#live-dot").classList.toggle("on", on);
+    $("#live-chip").classList.toggle("on", on);
+    $("#live-text").textContent = on ? "Live" : "Offline";
+  };
+  socket.on("connect", () => live(true));
+  socket.on("disconnect", () => live(false));
   socket.on("connect_error", async () => {
     await refresh().catch(() => {});
   });
@@ -1458,26 +1557,16 @@ $("#sup-pick").addEventListener("change", (e) => {
   sup.id = e.target.value;
   loadSupplierView().catch((err) => toast(err.message));
 });
-$("#sup-csv").addEventListener("click", async () => {
-  try {
-    const status = $("#sup-status").value;
-    let res = await fetch(`/v1/supplier/jobs.csv?${supQuery(status ? { status } : {})}`, { headers: { Authorization: `Bearer ${session.accessToken}` } });
-    if (res.status === 401) {
-      await refresh();
-      res = await fetch(`/v1/supplier/jobs.csv?${supQuery(status ? { status } : {})}`, { headers: { Authorization: `Bearer ${session.accessToken}` } });
-    }
-    if (!res.ok) throw new Error("Couldn't download the jobs");
-    const url = URL.createObjectURL(await res.blob());
-    const a = Object.assign(document.createElement("a"), { href: url, download: "supplier-jobs.csv" });
-    a.click();
-    URL.revokeObjectURL(url);
-  } catch (e) {
-    toast(e.message);
-  }
+$("#sup-csv").addEventListener("click", () => {
+  const status = $("#sup-status").value;
+  download(`/supplier/jobs.csv?${supQuery(status ? { status } : {})}`, "supplier-jobs.csv").catch((e) => toast(e.message));
 });
 
 async function loadSuppliers() {
   sup.list = await api("/admin/suppliers");
+  const keep = $("#soa-supplier").value;
+  $("#soa-supplier").innerHTML = `<option value="">All suppliers (overall)</option>${sup.list.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join("")}`;
+  $("#soa-supplier").value = sup.list.some((x) => x.id === keep) ? keep : "";
   $("#suppliers-table").innerHTML = sup.list.length
     ? `<tr><th>Supplier</th><th>Contact</th><th>Active staff</th><th>Completed this month</th><th>Logins</th><th></th></tr>${sup.list
         .map(
@@ -1485,6 +1574,7 @@ async function loadSuppliers() {
           <td>${esc(x.contactName ?? "—")}${x.contactPhone ? `<br><small class="muted">${esc(x.contactPhone)}</small>` : ""}${x.email ? `<br><small class="muted">${esc(x.email)}</small>` : ""}</td>
           <td>${x.activeStaff}</td><td>${x.completedThisMonth}</td><td>${x.logins}</td>
           <td class="actions"><button class="btn gold small" data-view-sup="${x.id}">View as supplier</button>
+            <button class="btn outline small" data-account-sup="${x.id}">Rates &amp; payments</button>
             <button class="btn outline small" data-logins-sup="${x.id}">Logins</button>
             <button class="btn outline small" data-edit-sup="${x.id}">Edit</button></td></tr>`,
         )
@@ -1497,6 +1587,7 @@ $("#suppliers-table").addEventListener("click", (e) => {
   const find = (id) => sup.list.find((x) => x.id === id);
   if (b.dataset.viewSup) setMode("supplier", b.dataset.viewSup);
   if (b.dataset.editSup) supplierForm(find(b.dataset.editSup));
+  if (b.dataset.accountSup) supplierAccount(find(b.dataset.accountSup)).catch((err) => toast(err.message));
   if (b.dataset.loginsSup) supplierLogins(find(b.dataset.loginsSup)).catch((err) => toast(err.message));
 });
 $("#add-supplier").addEventListener("click", () => supplierForm(null));
@@ -1573,10 +1664,255 @@ async function supplierLogins(x) {
   );
 }
 
+
+// ------------------------------------------------------------------ files (CSV, statements)
+
+async function authedFetch(path) {
+  let res = await fetch(`/v1${path}`, { headers: { Authorization: `Bearer ${session.accessToken}` } });
+  if (res.status === 401) {
+    await refresh();
+    res = await fetch(`/v1${path}`, { headers: { Authorization: `Bearer ${session.accessToken}` } });
+  }
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error?.message ?? "Couldn't download that");
+  return res;
+}
+async function download(path, fallbackName) {
+  const res = await authedFetch(path);
+  const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? fallbackName;
+  const url = URL.createObjectURL(await res.blob());
+  const a = Object.assign(document.createElement("a"), { href: url, download: name });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+/** Opens the printable statement in a new tab (opened first, so pop-up blockers allow it). */
+async function openStatement(path) {
+  const w = window.open("", "_blank");
+  try {
+    const html = await (await authedFetch(path)).text();
+    if (!w) throw new Error("Allow pop-ups for this site to open the statement");
+    w.document.open();
+    w.document.write(html);
+    w.document.close();
+  } catch (e) {
+    w?.close();
+    toast(e.message);
+  }
+}
+
+// ------------------------------------------------------------------ statement of account
+
+// Supplier view: a supplier gets their own; an admin gets the supplier they're looking at.
+$("#sup-soa").addEventListener("click", () => openStatement(`/supplier/statement.html?${supQuery()}`));
+$("#sup-soa-csv").addEventListener("click", () => download(`/supplier/statement.csv?${supQuery()}`, "statement.csv").catch((e) => toast(e.message)));
+
+const isoDay = (d) => new Date(d.getTime() + 4 * 3600e3).toISOString().slice(0, 10);
+function soaQuery() {
+  const from = $("#soa-from").value;
+  const to = $("#soa-to").value;
+  if (!from || !to || from > to) throw new Error("Choose a start date on or before the end date");
+  const end = new Date(Date.parse(`${to}T00:00:00Z`) + 86400e3).toISOString().slice(0, 10);
+  const q = new URLSearchParams({ from: `${from}T00:00:00+04:00`, to: `${end}T00:00:00+04:00` });
+  if ($("#soa-supplier").value) q.set("supplierId", $("#soa-supplier").value);
+  return q;
+}
+function soaPreset(v) {
+  const now = new Date(Date.now() + 4 * 3600e3);
+  const y = now.getUTCFullYear();
+  const m = now.getUTCMonth();
+  const d = (yy, mm, dd) => new Date(Date.UTC(yy, mm, dd)).toISOString().slice(0, 10);
+  const [from, to] =
+    v === "last-month" ? [d(y, m - 1, 1), d(y, m, 0)] : v === "year" ? [d(y, 0, 1), isoDay(new Date())] : v === "last-year" ? [d(y - 1, 0, 1), d(y - 1, 11, 31)] : [d(y, m, 1), isoDay(new Date())];
+  $("#soa-from").value = from;
+  $("#soa-to").value = to;
+}
+$("#soa-preset").addEventListener("change", (e) => e.target.value && soaPreset(e.target.value));
+["#soa-from", "#soa-to"].forEach((id) => $(id).addEventListener("change", () => ($("#soa-preset").value = "")));
+$("#soa-view").addEventListener("click", () => {
+  try {
+    openStatement(`/supplier/statement.html?${soaQuery()}`);
+  } catch (e) {
+    toast(e.message);
+  }
+});
+$("#soa-csv").addEventListener("click", async () => {
+  try {
+    await download(`/supplier/statement.csv?${soaQuery()}`, "statement.csv");
+  } catch (e) {
+    toast(e.message);
+  }
+});
+soaPreset("month");
+
+/** Rates and payments for one supplier: what the statement is built from. */
+async function supplierAccount(x) {
+  const acct = await api(`/admin/suppliers/${x.id}/account`);
+  const today = isoDay(new Date());
+  const money = (n) => `AED ${Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  modal(
+    `<h2>${esc(x.name)}: rates &amp; payments</h2>
+     <p class="muted">The statement of account prices each completed job at <b>staff hours × the hourly rate in force that day</b>, then takes off the payments and adjustments you record here.</p>
+     <h3 class="section-title">Hourly rate (per staff member)</h3>
+     <table class="table">${
+       acct.rates.length
+         ? `<tr><th>From</th><th>Rate</th><th></th></tr>${acct.rates.map((r) => `<tr><td>${esc(r.effectiveFrom)}</td><td><b>${money(r.hourlyRateAed)}</b> / hour</td><td class="actions-cell"><button type="button" class="btn danger small" data-del-rate="${r.id}">Remove</button></td></tr>`).join("")}`
+         : '<tr><td class="muted">No rate yet: jobs count as AED 0 on the statement until you set one.</td></tr>'
+     }</table>
+     <div class="form-grid">
+       <label>New rate (AED per hour)<input name="rate" type="number" min="0" step="0.01" placeholder="e.g. 25" /></label>
+       <label>From date<input name="rateFrom" type="date" value="${acct.rates.length ? today : "2024-01-01"}" /></label>
+     </div>
+     <h3 class="section-title">Payments &amp; adjustments</h3>
+     <table class="table">${
+       acct.entries.length
+         ? `<tr><th>Date</th><th>Type</th><th>Amount</th><th>Reference / note</th><th></th></tr>${acct.entries
+             .map(
+               (e) => `<tr><td>${esc(e.entryDate)}</td><td><span class="pill ${e.kind === "payment" ? "paid" : "awaiting"}">${e.kind === "payment" ? "Payment" : "Adjustment"}</span></td><td><b>${money(e.amountAed)}</b></td>
+               <td>${esc(e.reference ?? "")}${e.note ? `<br><small class="muted">${esc(e.note)}</small>` : ""}</td><td class="actions-cell"><button type="button" class="btn danger small" data-del-entry="${e.id}">Delete</button></td></tr>`,
+             )
+             .join("")}`
+         : '<tr><td class="muted">Nothing recorded yet.</td></tr>'
+     }</table>
+     <div class="form-grid">
+       <label>Record<select name="kind"><option value="">Nothing</option><option value="payment">Payment to supplier</option><option value="adjustment">Adjustment (+ add / − deduct)</option></select></label>
+       <label>Amount (AED)<input name="amount" type="number" step="0.01" placeholder="e.g. 1500" /></label>
+       <label>Date<input name="date" type="date" value="${today}" /></label>
+       <label>Reference<input name="reference" maxlength="80" placeholder="Bank transfer no., cheque no." /></label>
+       <label class="full">Note<input name="note" maxlength="300" placeholder="Optional, shows on the statement" /></label>
+     </div>
+     <div class="modal-actions"><button class="btn outline" value="cancel" formnovalidate>Close</button><button class="btn primary">Save</button></div>`,
+    async (form) => {
+      let saved = false;
+      if (form.get("rate") !== "") {
+        await api(`/admin/suppliers/${x.id}/rates`, { body: { hourlyRateAed: Number(form.get("rate")), effectiveFrom: form.get("rateFrom") } });
+        saved = true;
+      }
+      if (form.get("kind")) {
+        const amount = Number(form.get("amount"));
+        if (!amount) throw new Error("Enter the amount");
+        await sure({
+          title: form.get("kind") === "payment" ? `Record a payment of ${money(amount)}?` : `Record an adjustment of ${money(amount)}?`,
+          message: `It shows on ${x.name}'s statement of account from ${form.get("date")}.`,
+          confirm: "Record it",
+        });
+        await api(`/admin/suppliers/${x.id}/entries`, {
+          body: { kind: form.get("kind"), amountAed: amount, entryDate: form.get("date"), reference: form.get("reference") || null, note: form.get("note") || null },
+        });
+        saved = true;
+      }
+      if (saved) toast("Saved");
+    },
+  );
+  const reopen = () => supplierAccount(x).catch((e) => toast(e.message));
+  document.querySelectorAll("[data-del-rate]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      try {
+        await sure({ title: "Remove this rate?", message: "Jobs on and after its date use the previous rate instead.", confirm: "Remove", danger: true });
+        await api(`/admin/suppliers/${x.id}/rates/${b.dataset.delRate}`, { method: "DELETE" });
+        $("#modal").close();
+        reopen();
+      } catch (e) {
+        toast(e.message);
+      }
+    }),
+  );
+  document.querySelectorAll("[data-del-entry]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      try {
+        await sure({ title: "Delete this entry?", message: "It disappears from the statement of account.", confirm: "Delete", danger: true });
+        await api(`/admin/suppliers/${x.id}/entries/${b.dataset.delEntry}`, { method: "DELETE" });
+        $("#modal").close();
+        reopen();
+      } catch (e) {
+        toast(e.message);
+      }
+    }),
+  );
+}
+
+// ------------------------------------------------------------------ automatic assignment
+
+async function loadDispatch() {
+  const d = await api("/admin/dispatch");
+  showDispatch(d.mode);
+}
+function showDispatch(mode) {
+  document.querySelectorAll("#auto-switch button").forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
+  $("#auto-switch").dataset.mode = mode;
+  $("#auto-hint").textContent = mode === "auto" ? "New paid jobs get a team automatically, shared out evenly" : "The office assigns every job";
+}
+document.querySelectorAll("#auto-switch button").forEach((b) =>
+  b.addEventListener("click", async () => {
+    const mode = b.dataset.mode;
+    if ($("#auto-switch").dataset.mode === mode) return;
+    try {
+      await sure(
+        mode === "auto"
+          ? { title: "Switch to automatic assignment?", message: "Paid jobs get a team straight away, shared out evenly among staff who are free at that time. Jobs already waiting for a team are assigned now. You can still reassign any job by hand.", confirm: "Switch to Auto" }
+          : { title: "Switch to manual assignment?", message: "New jobs wait in “Paid · needs team” until the office assigns them.", confirm: "Switch to Manual" },
+      );
+      const r = await api("/admin/dispatch", { method: "PATCH", body: { mode } });
+      showDispatch(r.mode);
+      toast(mode === "auto" ? `Automatic assignment on${r.assigned?.length ? ` · ${r.assigned.length} waiting job${r.assigned.length === 1 ? "" : "s"} assigned` : ""}` : "Manual assignment on");
+      await loadAll();
+    } catch (e) {
+      toast(e.message);
+    }
+  }),
+);
+
+// ------------------------------------------------------------------ shell: quick actions, phone bar, drawer
+
+function quick(action) {
+  const [kind, arg] = action.split(":");
+  if (kind === "tab") return showTab(arg);
+  if (kind === "click") {
+    const target = arg === "add-staff" ? "staff" : arg === "add-promo" ? "promotions" : null;
+    if (target) showTab(target);
+    return setTimeout(() => $(`#${arg}`)?.click(), 80);
+  }
+  if (kind === "refresh") return loadAll().then(() => toast("Up to date")).catch((e) => toast(e.message));
+  if (kind === "fullscreen") return document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().catch(() => {});
+}
+document.querySelectorAll("[data-quick]").forEach((b) => b.addEventListener("click", () => quick(b.dataset.quick)));
+$("#menu-btn").addEventListener("click", () => document.body.classList.toggle("drawer-open"));
+$("#scrim").addEventListener("click", () => document.body.classList.remove("drawer-open"));
+$("#bell").addEventListener("click", () => showTab("messages"));
+document.querySelectorAll("#day-seg button").forEach((b) =>
+  b.addEventListener("click", () => {
+    document.querySelectorAll("#day-seg button").forEach((x) => x.classList.toggle("active", x === b));
+    $("#day").value = b.dataset.day;
+    $("#day").dispatchEvent(new Event("change"));
+  }),
+);
+
+// Phones show table rows as cards: each cell gets its column name as a label.
+function labelTable(table) {
+  let heads = [];
+  for (const row of table.rows) {
+    const th = [...row.children].filter((c) => c.tagName === "TH");
+    if (th.length) heads = th.map((h) => h.textContent.trim());
+    else [...row.children].forEach((td, i) => !td.hasAttribute("colspan") && td.setAttribute("data-label", heads[i] ?? ""));
+  }
+}
+new MutationObserver((muts) => {
+  const tables = new Set();
+  for (const m of muts) {
+    const t = m.target.closest?.("table.table") ?? (m.target.matches?.("table.table") ? m.target : null);
+    if (t) tables.add(t);
+    m.addedNodes.forEach((n) => n.querySelectorAll?.("table.table").forEach((x) => tables.add(x)));
+  }
+  tables.forEach(labelTable);
+}).observe(document.body, { childList: true, subtree: true });
+
 async function start() {
   $("#login").classList.add("hidden");
   $("#app").classList.remove("hidden");
   $("#me-name").textContent = session.user.fullName ?? session.user.phone;
+  const who = session.user.fullName ?? session.user.phone ?? "";
+  $("#me-initials").textContent = who.split(/\s+/).filter((w) => /[A-Za-z]/.test(w)).slice(0, 2).map((w) => w[0].toUpperCase()).join("") || "X";
+  $("#avatar-chip").title = who;
   if (session.user.role === "supplier") {
     // Supplier logins only ever see their own team; the server enforces it too.
     document.body.classList.add("mode-supplier", "supplier-login");
@@ -1587,6 +1923,7 @@ async function start() {
   $("#mode-switch").classList.remove("hidden");
   if (sessionStorage.getItem("xtreme.mode") === "supplier") setMode("supplier", sessionStorage.getItem("xtreme.supplier"));
   await loadAll().catch((e) => toast(e.message));
+  loadDispatch().catch(() => {});
   connectRealtime();
   loadThreads().catch(() => {});
   setInterval(() => loadAll().catch(() => {}), 60_000);

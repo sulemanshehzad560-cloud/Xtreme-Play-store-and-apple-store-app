@@ -90,6 +90,26 @@ export async function adminRoutes(app: FastifyInstance, c: Container) {
   r.post("/admin/bookings/:id/confirm", { schema: { tags, summary: "Confirm a requested booking", params: uuidParam } }, async (req) =>
     c.bookings.transition(req.params.id, req.user, "confirmed"),
   );
+  // Auto / manual dispatch switch.
+  r.get("/admin/dispatch", { schema: { tags, summary: "How jobs get a team: auto (shared out evenly) or manual" } }, async () => c.dispatch.settings());
+  r.patch(
+    "/admin/dispatch",
+    {
+      schema: {
+        tags,
+        summary: "Switch auto / manual assignment (switching to auto also assigns jobs already waiting)",
+        body: z.object({
+          mode: z.enum(["auto", "manual"]).optional(),
+          defaultTeamSize: z.number().int().min(1).max(10).optional(),
+          travelBufferMinutes: z.number().int().min(0).max(240).optional(),
+        }),
+      },
+    },
+    async (req) => c.dispatch.update(req.user.id, req.body),
+  );
+  r.post("/admin/dispatch/run", { schema: { tags, summary: "Auto-assign every upcoming job that is still waiting for a team" } }, async () => ({
+    assigned: await c.dispatch.assignWaiting(),
+  }));
   r.post(
     "/admin/bookings/:id/assign",
     {

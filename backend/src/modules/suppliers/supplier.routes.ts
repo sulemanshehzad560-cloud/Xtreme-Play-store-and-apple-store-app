@@ -7,6 +7,8 @@ import { normalizePhone } from "../../lib/phone.js";
 import { phoneInput, uuidParam } from "../../lib/schemas.js";
 import { requireAuth } from "../../plugins/auth.js";
 import { monthToDate, type Period } from "./supplier.service.js";
+import type { Statement } from "./supplier-accounts.js";
+import { statementCsv, statementFileName, statementHtml } from "./statement-render.js";
 
 const tags = ["suppliers"];
 
@@ -79,6 +81,50 @@ export async function supplierAdminRoutes(app: FastifyInstance, c: Container) {
       return reply.status(204).send();
     },
   );
+
+  // ---------------------------------------------------------------- money: rates, payments, adjustments
+  const day = z.iso.date();
+  r.get("/admin/suppliers/:id/account", { schema: { tags, summary: "The supplier's hourly rates and recorded payments / adjustments", params: uuidParam } }, async (req) =>
+    c.supplierAccounts.account(req.params.id),
+  );
+  r.post(
+    "/admin/suppliers/:id/rates",
+    {
+      schema: {
+        tags,
+        summary: "Set what Xtreme pays this supplier per staff hour, from a date on (same date replaces it)",
+        params: uuidParam,
+        body: z.object({ hourlyRateAed: z.number().min(0).max(10_000), effectiveFrom: day }),
+      },
+    },
+    async (req, reply) => reply.status(201).send(await c.supplierAccounts.setRate(req.user.id, req.params.id, req.body)),
+  );
+  r.delete("/admin/suppliers/:id/rates/:rateId", { schema: { tags, summary: "Remove a rate", params: z.object({ id: z.uuid(), rateId: z.uuid() }) } }, async (req, reply) => {
+    await c.supplierAccounts.deleteRate(req.user.id, req.params.id, req.params.rateId);
+    return reply.status(204).send();
+  });
+  r.post(
+    "/admin/suppliers/:id/entries",
+    {
+      schema: {
+        tags,
+        summary: "Record a payment to the supplier, or an adjustment (positive adds to what's owed, negative deducts)",
+        params: uuidParam,
+        body: z.object({
+          kind: z.enum(["payment", "adjustment"]),
+          amountAed: z.number().min(-1_000_000).max(1_000_000),
+          entryDate: day,
+          reference: z.string().trim().max(80).nullish(),
+          note: z.string().trim().max(300).nullish(),
+        }),
+      },
+    },
+    async (req, reply) => reply.status(201).send(await c.supplierAccounts.addEntry(req.user.id, req.params.id, req.body)),
+  );
+  r.delete("/admin/suppliers/:id/entries/:entryId", { schema: { tags, summary: "Delete a payment or adjustment", params: z.object({ id: z.uuid(), entryId: z.uuid() }) } }, async (req, reply) => {
+    await c.supplierAccounts.deleteEntry(req.user.id, req.params.id, req.params.entryId);
+    return reply.status(204).send();
+  });
 }
 
 /**
@@ -98,6 +144,33 @@ export async function supplierPortalRoutes(app: FastifyInstance, c: Container) {
   r.get("/supplier/staff", { schema: { tags, summary: "The supplier's staff with their jobs, hours and rating", querystring: scope } }, async (req) => {
     const s = await c.suppliers.scopeFor(req.user, req.query.supplierId);
     return c.suppliers.staff(s.id, period(req.query));
+  });
+
+
+  // ---------------------------------------------------------------- statement of account
+  // A supplier always gets their own. An admin picks one supplier, or leaves it out for all of them.
+  async function statements(req: { user: { id: string; role: string }; query: { supplierId?: string | undefined; from?: string | undefined; to?: string | undefined } }) {
+    const p = period(req.query);
+    if (req.user.role === "admin" && !req.query.supplierId) {
+      const all = await c.supplierAccounts.statementAll(p);
+      return { overall: true, list: all.statements, all };
+    }
+    const s = await c.suppliers.scopeFor(req.user, req.query.supplierId);
+    return { overall: false, list: [await c.supplierAccounts.statement(s.id, p)] as Statement[], all: null };
+  }
+  const stmtQuery = scope;
+  r.get("/supplier/statement", { schema: { tags, summary: "Statement of account: work done, payments and the balance due", querystring: stmtQuery } }, async (req) => {
+    const st = await statements(req);
+    return st.overall ? st.all : st.list[0];
+  });
+  r.get("/supplier/statement.csv", { schema: { tags, summary: "Download the statement of account (CSV, opens in Excel)", querystring: stmtQuery } }, async (req, reply) => {
+    const st = await statements(req);
+    const name = statementFileName(st.overall ? null : st.list[0]!.supplier.name, { from: period(req.query).from.toISOString(), to: "" }, "csv");
+    return reply.header("content-type", "text/csv; charset=utf-8").header("content-disposition", `attachment; filename="${name}"`).send(statementCsv(st.list, st.overall));
+  });
+  r.get("/supplier/statement.html", { schema: { tags, summary: "The statement of account, ready to print or save as PDF", querystring: stmtQuery } }, async (req, reply) => {
+    const st = await statements(req);
+    return reply.header("content-type", "text/html; charset=utf-8").header("cache-control", "no-store").send(statementHtml(st.list, st.overall));
   });
 
   const jobsQuery = scope.extend({

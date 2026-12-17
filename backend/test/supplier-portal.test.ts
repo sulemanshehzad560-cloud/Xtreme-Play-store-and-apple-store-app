@@ -150,3 +150,74 @@ describe("supplier view", () => {
     expect((await req("POST", "/v1/admin/suppliers", admin.auth, { name: "sparkle group" })).json().error.code).toBe("supplier_exists");
   });
 });
+
+describe("statement of account", () => {
+  const today = () => new Date(Date.now() + 4 * 3600e3).toISOString().slice(0, 10);
+
+  it("prices work at the supplier's rate, takes off payments and brings the balance forward", async () => {
+    const { admin, sparkle, shine, manager, anaJob } = await setup();
+    expect((await req("POST", `/v1/admin/suppliers/${sparkle.id}/rates`, admin.auth, { hourlyRateAed: 30, effectiveFrom: "2020-01-01" })).statusCode).toBe(201);
+    // An older payment, before the period: it goes into the balance brought forward.
+    await req("POST", `/v1/admin/suppliers/${sparkle.id}/entries`, admin.auth, { kind: "payment", amountAed: 5, entryDate: "2021-03-01", reference: "OLD" });
+    const pay = await req("POST", `/v1/admin/suppliers/${sparkle.id}/entries`, admin.auth, { kind: "payment", amountAed: 10, entryDate: today(), reference: "TRF-1" });
+    expect(pay.statusCode, pay.body).toBe(201);
+    await req("POST", `/v1/admin/suppliers/${sparkle.id}/entries`, admin.auth, { kind: "adjustment", amountAed: -2.5, entryDate: today(), note: "Late arrival" });
+    // A payment must be positive.
+    expect((await req("POST", `/v1/admin/suppliers/${sparkle.id}/entries`, admin.auth, { kind: "payment", amountAed: -1, entryDate: today() })).statusCode).toBe(400);
+
+    const st = (await req("GET", `/v1/supplier/statement?${range()}`, manager.auth)).json();
+    expect(st.supplier.name).toBe("Sparkle Partners LLC");
+    expect(st.openingBalanceAed).toBe(-5);
+    const job = st.lines.find((l: { type: string }) => l.type === "job");
+    expect(job.reference).toBe(anaJob.reference);
+    expect(job.rateAed).toBe(30);
+    const work = Math.round(job.staffHours * 30 * 100) / 100;
+    expect(job.debitAed).toBe(work);
+    expect(st.totals).toMatchObject({ jobs: 1, workAed: work, paymentsAed: 10, adjustmentsAed: -2.5 });
+    expect(st.totals.closingBalanceAed).toBe(Math.round((-5 + work - 10 - 2.5) * 100) / 100);
+    expect(st.lines.at(-1).balanceAed).toBe(st.totals.closingBalanceAed);
+    expect(st.jobsWithoutRate).toBe(0);
+    // Never the customer's details or the job's price.
+    expect(JSON.stringify(st)).not.toMatch(/Sara|501239999|priceAed/);
+
+    // The supplier can't see another supplier's statement, or change anything.
+    expect((await req("GET", `/v1/supplier/statement?supplierId=${shine.id}`, manager.auth)).statusCode).toBe(404);
+    expect((await req("POST", `/v1/admin/suppliers/${sparkle.id}/entries`, manager.auth, { kind: "payment", amountAed: 1, entryDate: today() })).statusCode).toBe(403);
+
+    const csv = await req("GET", `/v1/supplier/statement.csv?${range()}`, manager.auth);
+    expect(csv.headers["content-disposition"]).toContain("SOA-Sparkle-Partners-LLC");
+    expect(csv.body).toContain(anaJob.reference);
+    expect(csv.body).toContain("TRF-1");
+    expect(csv.body).not.toContain("Shine Co");
+    const html = await req("GET", `/v1/supplier/statement.html?${range()}`, manager.auth);
+    expect(html.headers["content-type"]).toContain("text/html");
+    expect(html.body).toContain("Statement of Account");
+  });
+
+  it("gives an admin every supplier, or one chosen supplier", async () => {
+    const { admin, sparkle, shine, anaJob, joyJob } = await setup();
+    await req("POST", `/v1/admin/suppliers/${shine.id}/rates`, admin.auth, { hourlyRateAed: 20, effectiveFrom: "2020-01-01" });
+
+    const all = (await req("GET", `/v1/supplier/statement?${range()}`, admin.auth)).json();
+    expect(all.statements.map((s: { supplier: { name: string } }) => s.supplier.name)).toEqual(["Shine Co", "Sparkle Partners LLC"]);
+    // Sparkle has no rate yet: its job is flagged and counts as 0.
+    const sp = all.statements.find((s: { supplier: { id: string } }) => s.supplier.id === sparkle.id);
+    expect(sp.jobsWithoutRate).toBe(1);
+    expect(all.totals.jobs).toBe(2);
+    expect(all.totals.closingBalanceAed).toBe(all.statements.reduce((a: number, s: { totals: { closingBalanceAed: number } }) => a + s.totals.closingBalanceAed, 0));
+
+    const one = (await req("GET", `/v1/supplier/statement?supplierId=${shine.id}&${range()}`, admin.auth)).json();
+    expect(one.supplier.name).toBe("Shine Co");
+    expect(one.lines.map((l: { reference: string }) => l.reference)).toEqual([joyJob.reference]);
+
+    const csv = await req("GET", `/v1/supplier/statement.csv?${range()}`, admin.auth);
+    expect(csv.headers["content-disposition"]).toContain("SOA-All-suppliers");
+    expect(csv.body).toContain(anaJob.reference);
+    expect(csv.body).toContain(joyJob.reference);
+
+    // Rates and entries can be listed and removed.
+    const acct = (await req("GET", `/v1/admin/suppliers/${shine.id}/account`, admin.auth)).json();
+    expect(acct.rates).toHaveLength(1);
+    expect((await req("DELETE", `/v1/admin/suppliers/${shine.id}/rates/${acct.rates[0].id}`, admin.auth)).statusCode).toBe(204);
+  });
+});

@@ -36,6 +36,9 @@ const EnvSchema = z.object({
   OTP_TTL_SECONDS: z.coerce.number().int().default(5 * 60),
   OTP_RESEND_COOLDOWN_SECONDS: z.coerce.number().int().min(0).default(30),
   OTP_DEFAULT_REGION: z.string().length(2).default("AE"),
+  // How jobs get a team until the office flips the switch in the dashboard: auto (shared out
+  // evenly among free staff) or manual.
+  DISPATCH_MODE: z.enum(["auto", "manual"]).default("auto"),
   SMS_PROVIDER: z.enum(["console", "twilio"]).default("console"),
   TWILIO_ACCOUNT_SID: z.string().optional(),
   TWILIO_AUTH_TOKEN: z.string().optional(),

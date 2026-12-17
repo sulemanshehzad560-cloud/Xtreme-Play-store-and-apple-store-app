@@ -30,6 +30,8 @@ export const testEnv = (extra: Record<string, string> = {}) =>
     LOCATION_HISTORY_MIN_INTERVAL_SECONDS: "0",
     OTP_RESEND_COOLDOWN_SECONDS: "0",
     SERVICE_FEE_PERCENT: "0",
+    // Most tests assign teams themselves; the auto-assign tests switch it on.
+    DISPATCH_MODE: "manual",
     ...extra,
   });
 
