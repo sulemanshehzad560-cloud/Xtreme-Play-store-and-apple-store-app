@@ -102,6 +102,8 @@ export async function adminRoutes(app: FastifyInstance, c: Container) {
           mode: z.enum(["auto", "manual"]).optional(),
           defaultTeamSize: z.number().int().min(1).max(10).optional(),
           travelBufferMinutes: z.number().int().min(0).max(240).optional(),
+          graceMinutes: z.number().int().min(0).max(240).optional(),
+          latePenaltyAed: z.number().min(0).max(10_000).optional(),
         }),
       },
     },

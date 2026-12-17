@@ -15,6 +15,10 @@ export interface DispatchSettings {
   defaultTeamSize: number;
   /** Minutes kept free between two jobs for travel. */
   travelBufferMinutes: number;
+  /** The job must start within this many minutes of the booked time. */
+  graceMinutes: number;
+  /** Penalty per team member for a job started after the window (AED). */
+  latePenaltyAed: number;
 }
 
 const KEY = "dispatch";
@@ -46,6 +50,8 @@ export class AutoAssignService {
       mode: v.mode === "auto" || v.mode === "manual" ? v.mode : this.defaults.mode,
       defaultTeamSize: Number.isInteger(v.defaultTeamSize) && v.defaultTeamSize! >= 1 ? v.defaultTeamSize! : 2,
       travelBufferMinutes: Number.isInteger(v.travelBufferMinutes) && v.travelBufferMinutes! >= 0 ? v.travelBufferMinutes! : 30,
+      graceMinutes: Number.isInteger(v.graceMinutes) && v.graceMinutes! >= 0 ? v.graceMinutes! : 30,
+      latePenaltyAed: typeof v.latePenaltyAed === "number" && v.latePenaltyAed >= 0 ? v.latePenaltyAed : 25,
     };
   }
 

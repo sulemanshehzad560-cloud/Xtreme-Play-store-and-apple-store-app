@@ -73,6 +73,7 @@
         <button class="tab" data-tab="map"><span>◎</span>Live map</button>
         <button class="tab" data-tab="subscriptions"><span>↻</span>Subscriptions</button>
         <button class="tab" data-tab="messages"><span>✉</span>Messages <em id="msg-badge" class="badge hidden"></em></button>
+        <button class="tab" data-tab="tickets"><span>⚑</span>Tickets <em id="tickets-badge" class="badge hidden"></em></button>
         <button class="tab" data-tab="pricing"><span>¤</span>Prices</button>
         <button class="tab" data-tab="promotions"><span>%</span>Promotions</button>
         <button class="tab" data-tab="staff"><span>☺</span>Staff</button>
@@ -183,6 +184,11 @@
           </select>
         </div>
         <table class="table" id="sup-jobs"></table>
+        <div class="toolbar section-gap">
+          <h3 class="section-title grow" style="margin:0">Support tickets</h3>
+          <button class="btn primary" id="sup-new-ticket">+ Raise a ticket</button>
+        </div>
+        <table class="table" id="sup-tickets"></table>
         <p class="muted fine-print">Customers' names, phone numbers, exact addresses and prices aren't shown in the supplier view.</p>
       </div>
       <div id="tab-customers" class="tab-panel hidden">
@@ -233,6 +239,31 @@
         </div>
       </div>
       <div id="tab-payments" class="tab-panel hidden"><table class="table" id="payments-table"></table></div>
+      <div id="tab-tickets" class="tab-panel hidden">
+        <div class="toolbar">
+          <div class="seg" id="ticket-seg">
+            <button type="button" data-st="open,in_progress" class="active">Open</button><button type="button" data-st="resolved,closed">Resolved</button><button type="button" data-st="">All</button>
+          </div>
+          <span class="muted grow">Issues reported by staff from their jobs and by suppliers. Reply, then mark them resolved.</span>
+        </div>
+        <table class="table" id="tickets-table"></table>
+        <div class="stack section-gap">
+          <section class="panel">
+            <div class="panel-head"><div><h2>Lateness penalties</h2><p class="muted">A job must start within the start window. Started later, each team member gets a penalty. Penalties on jobs with a customer-side issue wait here for your decision.</p></div>
+              <select id="penalty-filter"><option value="under_review">Waiting for a decision</option><option value="applied">Applied</option><option value="waived">Waived</option><option value="">All</option></select></div>
+            <table class="table" id="penalties-table"></table>
+          </section>
+          <section class="panel">
+            <div class="panel-head"><div><h2>Start window</h2><p class="muted">Example: booked for 08:00 with 30 minutes → the team must tap “Start the job” by 08:30.</p></div></div>
+            <form id="punctuality-form" class="form-grid">
+              <label>Start window (minutes after booked time)<input name="graceMinutes" type="number" min="0" max="240" required /></label>
+              <label>Penalty per team member (AED)<input name="latePenaltyAed" type="number" min="0" step="0.01" required /></label>
+              <p class="muted full" style="margin:0">Supplier staff penalties come off the supplier's statement of account. If the team reports a customer-side issue on the job (customer not home, no access…), the penalty waits for support to decide.</p>
+              <div class="full"><button class="btn primary">Save</button></div>
+            </form>
+          </section>
+        </div>
+      </div>
       <div id="tab-messages" class="tab-panel hidden">
         <div class="chat-shell">
           <aside class="chat-list" id="chat-list"></aside>

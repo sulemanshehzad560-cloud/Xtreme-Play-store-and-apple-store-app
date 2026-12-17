@@ -302,6 +302,20 @@ function renderBoard() {
   }).join("");
 }
 
+/** "Start by 08:30", or "Late" once the start window has passed without the job starting. */
+function startWindowNote(b) {
+  if (!["assigned", "en_route", "arrived"].includes(b.status) || dispatchSettings.graceMinutes == null) return "";
+  const by = new Date(new Date(b.scheduledAt).getTime() + dispatchSettings.graceMinutes * 60e3);
+  const t = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Dubai" }).format(by);
+  const late = Date.now() > by.getTime();
+  const soon = !late && by.getTime() - Date.now() < 3 * 3600e3;
+  return late
+    ? `<div class="meta late">⏰ LATE · had to start by ${t} (penalty applies)</div>`
+    : soon
+      ? `<div class="meta">⏱ Start by ${t}</div>`
+      : "";
+}
+
 function card(b) {
   const team = b.team.map((m) => esc(m.displayName) + (m.isLead ? " ★" : "") + (m.partner ? " (supplier)" : "")).join(", ");
   const actions = [];
@@ -325,6 +339,7 @@ function card(b) {
     ${b.frequency && b.frequency !== "one_time" ? `<div class="meta">↻ Repeats ${b.frequency === "weekly" ? "weekly" : "every 2 weeks"}${b.repeatOfId ? " · next visit in series" : ""}</div>` : ""}
     ${b.discountAed ? `<div class="meta">🏷️ Discount ${aed(b.discountAed)}${b.promoCode ? ` · code ${esc(b.promoCode)}` : ""}</div>` : ""}
     ${b.awaitingPayment ? `<div class="meta warn">⏳ Waiting for the customer to pay. It is confirmed automatically once paid.</div>` : ""}
+    ${startWindowNote(b)}
     <div class="row"><span class="pill ${b.paymentStatus}">${esc(b.paymentStatus.replace("_", " "))} · ${esc(b.paymentMethod.replace("_", " "))}</span></div>
     ${b.paymentStatus === "deposit_paid" ? `<div class="meta warn">💵 Deposit paid online · team collects ${aed(b.cashDueAed)} in cash on the day</div>` : ""}
     ${team ? `<div class="meta">🧑‍🔧 ${team}</div>` : ""}
@@ -361,7 +376,7 @@ function modal(html, onSubmit) {
     try {
       await onSubmit(new FormData($("#modal-body")));
       dlg.close();
-      await loadAll();
+      if (session.user.role === "admin") await loadAll();
     } catch (err) {
       toast(err.message);
     }
@@ -1287,6 +1302,7 @@ const PAGE_SUB = {
   messages: "Customer chats: automatic answers and your replies",
   staff: "Team members, sign-in and alerts",
   suppliers: "Supplier companies and their dashboard logins",
+  tickets: "Issues from staff and suppliers, lateness penalties and the start window",
   supplier: "Completed jobs, hours and ratings for this supplier's team",
   customers: "Customer accounts",
   payments: "Card payments, cash deposits and refunds",
@@ -1312,6 +1328,7 @@ document.querySelectorAll(".tab").forEach((t) =>
     if (t.dataset.tab === "promotions") loadPromotions().catch((e) => toast(e.message));
     if (t.dataset.tab === "messages") loadThreads().catch((e) => toast(e.message));
     if (t.dataset.tab === "admin") loadAdminTab().catch((e) => toast(e.message));
+    if (t.dataset.tab === "tickets") loadTicketsTab().catch((e) => toast(e.message));
     if (t.dataset.tab === "suppliers") loadSuppliers().catch((e) => toast(e.message));
     if (t.dataset.tab === "supplier") loadSupplierView().catch((e) => toast(e.message));
     if (t.dataset.tab === "map") {
@@ -1443,6 +1460,10 @@ function connectRealtime() {
     if (chat.open && p?.customerId === chat.open) openThread(chat.open).catch(() => {});
   });
   socket.on("staff:status", reloadSoon);
+  socket.on("ticket:updated", () => {
+    loadTicketBadge().catch(() => {});
+    if (!$("#tab-tickets").classList.contains("hidden")) loadTickets().catch(() => {});
+  });
   socket.on("staff:location", (p) => {
     const s = state.staff.find((x) => x.id === p.staffId);
     if (s) s.location = { lat: p.lat, lng: p.lng, at: p.at };
@@ -1551,6 +1572,10 @@ async function loadSupplierView() {
         )
         .join("")}${jobs.total > jobs.jobs.length ? `<tr><td colspan="6" class="muted">Showing ${jobs.jobs.length} of ${jobs.total}. Download the CSV for all of them.</td></tr>` : ""}`
     : '<tr><td class="muted">No jobs in this period.</td></tr>';
+  sup.jobs = jobs.jobs;
+  // An admin looking through a supplier's eyes sees only what the supplier raised.
+  if (session.user.role === "supplier") await loadSupplierTickets();
+  else $("#sup-tickets").innerHTML = '<tr><td class="muted">The supplier sees and raises their tickets here. You handle them in the Tickets tab.</td></tr>';
 }
 ["#sup-period", "#sup-status"].forEach((id) => $(id).addEventListener("change", () => loadSupplierView().catch((e) => toast(e.message))));
 $("#sup-pick").addEventListener("change", (e) => {
@@ -1833,9 +1858,11 @@ async function supplierAccount(x) {
 
 // ------------------------------------------------------------------ automatic assignment
 
+let dispatchSettings = {};
 async function loadDispatch() {
-  const d = await api("/admin/dispatch");
-  showDispatch(d.mode);
+  dispatchSettings = await api("/admin/dispatch");
+  showDispatch(dispatchSettings.mode);
+  renderBoard();
 }
 function showDispatch(mode) {
   document.querySelectorAll("#auto-switch button").forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
@@ -1861,6 +1888,189 @@ document.querySelectorAll("#auto-switch button").forEach((b) =>
     }
   }),
 );
+
+
+// ------------------------------------------------------------------ support tickets
+
+const TICKET_STATUS = { open: "Open", in_progress: "In progress", resolved: "Resolved", closed: "Closed" };
+const TICKET_PILL = { open: "requested", in_progress: "confirmed", resolved: "completed", closed: "unpaid" };
+const PENALTY_PILL = { applied: "cancelled", under_review: "awaiting", waived: "completed" };
+const PENALTY_LABEL = { applied: "Applied", under_review: "Waiting for decision", waived: "Waived" };
+let ticketFilter = "open,in_progress";
+let ticketCategories = null;
+
+async function loadTicketBadge() {
+  const open = await api("/tickets?status=open&limit=300");
+  $("#tickets-badge").textContent = open.length;
+  $("#tickets-badge").classList.toggle("hidden", !open.length);
+}
+
+function ticketRows(list, { showRaiser = true } = {}) {
+  return list.length
+    ? `<tr><th>Ticket</th><th>Issue</th><th>Job</th>${showRaiser ? "<th>From</th>" : ""}<th>Status</th><th>Updated</th></tr>${list
+        .map(
+          (x) => `<tr class="clickable" data-ticket="${x.id}"><td><b>${esc(x.reference)}</b></td>
+          <td><b>${esc(x.categoryLabel)}</b>${x.customerSide ? ' <span class="pill awaiting">customer side</span>' : ""}<br><small class="muted">${esc(x.description.slice(0, 120))}</small></td>
+          <td>${esc(x.bookingReference ?? "—")}</td>
+          ${showRaiser ? `<td>${esc(x.raisedByName ?? "—")}<br><small class="muted">${x.raisedByRole === "supplier" ? "Supplier" : x.raisedByRole === "staff" ? "Staff" : "Office"}</small></td>` : ""}
+          <td><span class="pill ${TICKET_PILL[x.status]}">${TICKET_STATUS[x.status]}</span>${x.replies ? ` <small class="muted">· ${x.replies} repl${x.replies === 1 ? "y" : "ies"}</small>` : ""}</td>
+          <td>${when(x.updatedAt)}</td></tr>`,
+        )
+        .join("")}`
+    : '<tr><td class="muted">No tickets here.</td></tr>';
+}
+
+async function loadTickets() {
+  const list = await api(`/tickets?limit=300${ticketFilter ? `&status=${ticketFilter}` : ""}`);
+  $("#tickets-table").innerHTML = ticketRows(list);
+}
+async function loadPenalties() {
+  const f = $("#penalty-filter").value;
+  const list = await api(`/admin/penalties${f ? `?status=${f}` : ""}`);
+  $("#penalties-table").innerHTML = list.length
+    ? `<tr><th>Job</th><th>Staff</th><th>Late</th><th>Amount</th><th>Status</th><th></th></tr>${list
+        .map(
+          (p) => `<tr><td><b>${esc(p.reference)}</b><br><small class="muted">${when(p.scheduledAt)}</small></td>
+          <td>${esc(p.staffName)}${p.supplier ? `<br><small class="muted">${esc(p.supplier)}</small>` : ""}</td>
+          <td>${p.minutesLate} min</td><td>AED ${p.amountAed}</td>
+          <td><span class="pill ${PENALTY_PILL[p.status]}">${PENALTY_LABEL[p.status]}</span>${p.note ? `<br><small class="muted">${esc(p.note)}</small>` : ""}</td>
+          <td class="actions-cell">${p.status !== "waived" ? `<button class="btn outline small" data-penalty="${p.id}" data-to="waived">Waive</button>` : ""}${p.status !== "applied" ? `<button class="btn danger small" data-penalty="${p.id}" data-to="applied">Apply</button>` : ""}</td></tr>`,
+        )
+        .join("")}`
+    : '<tr><td class="muted">Nothing here.</td></tr>';
+}
+async function decidePenalty(id, to, after) {
+  const note = to === "waived" ? prompt("Why is it waived? (optional, the staff member sees this)") : null;
+  if (to === "waived" && note === null) return;
+  if (to === "applied") await sure({ title: "Apply this penalty?", message: "It counts against the staff member and, for supplier staff, comes off the supplier's statement.", confirm: "Apply", danger: true });
+  await api(`/admin/penalties/${id}`, { method: "PATCH", body: { status: to, note: note || null } });
+  toast(to === "waived" ? "Penalty waived" : "Penalty applied");
+  await after();
+}
+async function loadTicketsTab() {
+  await Promise.all([loadTickets(), loadPenalties(), loadTicketBadge()]);
+  const d = await api("/admin/dispatch");
+  dispatchSettings = d;
+  const f = $("#punctuality-form");
+  f.graceMinutes.value = d.graceMinutes;
+  f.latePenaltyAed.value = d.latePenaltyAed;
+}
+document.querySelectorAll("#ticket-seg button").forEach((b) =>
+  b.addEventListener("click", () => {
+    document.querySelectorAll("#ticket-seg button").forEach((x) => x.classList.toggle("active", x === b));
+    ticketFilter = b.dataset.st;
+    loadTickets().catch((e) => toast(e.message));
+  }),
+);
+$("#penalty-filter").addEventListener("change", () => loadPenalties().catch((e) => toast(e.message)));
+$("#penalties-table").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-penalty]");
+  if (b) decidePenalty(b.dataset.penalty, b.dataset.to, loadPenalties).catch((err) => toast(err.message));
+});
+$("#punctuality-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  try {
+    dispatchSettings = await api("/admin/dispatch", { method: "PATCH", body: { graceMinutes: Number(f.graceMinutes.value), latePenaltyAed: Number(f.latePenaltyAed.value) } });
+    toast("Start window saved");
+    renderBoard();
+  } catch (err) {
+    toast(err.message);
+  }
+});
+["#tickets-table", "#sup-tickets"].forEach((id) =>
+  $(id).addEventListener("click", (e) => {
+    const row = e.target.closest("[data-ticket]");
+    if (row) openTicket(row.dataset.ticket).catch((err) => toast(err.message));
+  }),
+);
+
+/** A ticket with its conversation. The office can also change its status and decide penalties. */
+async function openTicket(id) {
+  const x = await api(`/tickets/${id}`);
+  const office = session.user.role === "admin";
+  const closed = x.status === "closed";
+  modal(
+    `<h2>${esc(x.reference)} · ${esc(x.categoryLabel)}</h2>
+     <div class="row" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+       <span class="pill ${TICKET_PILL[x.status]}">${TICKET_STATUS[x.status]}</span>
+       ${x.customerSide ? '<span class="pill awaiting">customer side</span>' : ""}
+       <span class="muted">${x.raisedByRole === "supplier" ? "Supplier" : x.raisedByRole === "staff" ? "Staff" : "Office"} · ${esc(x.raisedByName ?? "")} · ${when(x.createdAt)}</span>
+     </div>
+     ${x.booking ? `<div class="notice">Job <b>${esc(x.booking.reference)}</b> · ${esc(x.booking.service ?? "")}${x.booking.scheduledAt ? ` · ${when(x.booking.scheduledAt)}` : ""}${x.booking.area ? ` · ${esc(x.booking.area)}` : ""}</div>` : ""}
+     <div class="chat-log">
+       <div class="chat-line ${x.raisedByRole === "admin" ? "admin" : "customer"}"><small class="muted">${esc(x.raisedByName ?? "")} · ${when(x.createdAt)}</small><div>${esc(x.description)}</div></div>
+       ${x.messages.map((m) => `<div class="chat-line ${m.authorRole === "admin" ? "staff" : "customer"}"><small class="muted">${esc(m.authorName)} · ${when(m.createdAt)}</small><div>${esc(m.body)}</div></div>`).join("")}
+       ${x.resolution ? `<div class="chat-line admin"><small class="muted">Resolution</small><div>${esc(x.resolution)}</div></div>` : ""}
+     </div>
+     ${
+       office && x.penalties.length
+         ? `<h3 class="section-title">Lateness penalties on this job</h3><table class="table">${x.penalties
+             .map(
+               (p) => `<tr><td>${esc(p.staffName)}</td><td>${p.minutesLate} min late · AED ${p.amountAed}</td><td><span class="pill ${PENALTY_PILL[p.status]}">${PENALTY_LABEL[p.status]}</span></td>
+               <td class="actions-cell">${p.status !== "waived" ? `<button type="button" class="btn outline small" data-penalty="${p.id}" data-to="waived">Waive</button>` : ""}${p.status !== "applied" ? `<button type="button" class="btn danger small" data-penalty="${p.id}" data-to="applied">Apply</button>` : ""}</td></tr>`,
+             )
+             .join("")}</table>`
+         : ""
+     }
+     ${closed ? '<p class="muted">This ticket is closed.</p>' : `<label>Reply<textarea name="body" rows="3" placeholder="${office ? "Your answer to the staff member or supplier" : "Add an update for the support team"}"></textarea></label>`}
+     ${
+       office
+         ? `<div class="form-grid"><label>Status<select name="status">${Object.entries(TICKET_STATUS).map(([k, v]) => `<option value="${k}" ${k === x.status ? "selected" : ""}>${v}</option>`).join("")}</select></label>
+            <label>Resolution (shown to them)<input name="resolution" value="${esc(x.resolution ?? "")}" maxlength="2000" placeholder="What was done" /></label></div>`
+         : ""
+     }
+     <div class="modal-actions"><button class="btn outline" value="cancel" formnovalidate>Close</button>${closed && !office ? "" : `<button class="btn primary">${office ? "Save" : "Send"}</button>`}</div>`,
+    async (form) => {
+      const body = (form.get("body") ?? "").trim();
+      if (body) await api(`/tickets/${id}/messages`, { body: { body } });
+      if (office) {
+        const status = form.get("status");
+        const resolution = (form.get("resolution") ?? "").trim();
+        if (status !== x.status || resolution !== (x.resolution ?? "")) {
+          await api(`/admin/tickets/${id}`, { method: "PATCH", body: { status, resolution: resolution || null } });
+        }
+      }
+      toast("Saved");
+      if (office) await Promise.all([loadTickets(), loadTicketBadge()]);
+      else await loadSupplierTickets();
+    },
+  );
+  $("#modal").classList.add("wide");
+  $("#modal-body").querySelectorAll("[data-penalty]").forEach((b) =>
+    b.addEventListener("click", () =>
+      decidePenalty(b.dataset.penalty, b.dataset.to, async () => {
+        $("#modal").close();
+        await openTicket(id);
+      }).catch((err) => toast(err.message)),
+    ),
+  );
+}
+
+async function loadSupplierTickets() {
+  const list = await api("/tickets?limit=200");
+  $("#sup-tickets").innerHTML = ticketRows(list, { showRaiser: true });
+}
+$("#sup-new-ticket").addEventListener("click", async () => {
+  if (session.user.role !== "supplier") return toast("Suppliers raise tickets from their own login. You handle them in the Tickets tab.");
+  ticketCategories ??= await api("/tickets/categories");
+  const jobs = (sup.jobs ?? []).slice(0, 100);
+  modal(
+    `<h2>Raise a ticket</h2>
+     <p class="muted">Tell Xtreme's support team about a problem. You'll see their reply here.</p>
+     <div class="form-grid">
+       <label>What is it about?<select name="category">${ticketCategories.map((c) => `<option value="${c.key}" ${c.key === "supplier_issue" ? "selected" : ""}>${esc(c.label)}</option>`).join("")}</select></label>
+       <label>Job (optional)<select name="bookingId"><option value="">Not about one job</option>${jobs.map((j) => `<option value="${j.id}">${esc(j.reference)} · ${esc(j.service)} · ${when(j.scheduledAt)}</option>`).join("")}</select></label>
+       <label class="full">Details<textarea name="description" rows="4" required minlength="3" maxlength="2000" placeholder="What happened and what you need"></textarea></label>
+     </div>
+     <div class="modal-actions"><button class="btn outline" value="cancel" formnovalidate>Cancel</button><button class="btn primary">Send to support</button></div>`,
+    async (form) => {
+      const t = await api("/tickets", { body: { category: form.get("category"), bookingId: form.get("bookingId") || null, description: form.get("description") } });
+      toast(`Ticket ${t.reference} sent to support`);
+      await loadSupplierTickets();
+    },
+  );
+});
 
 // ------------------------------------------------------------------ shell: quick actions, phone bar, drawer
 
@@ -1924,6 +2134,7 @@ async function start() {
   if (sessionStorage.getItem("xtreme.mode") === "supplier") setMode("supplier", sessionStorage.getItem("xtreme.supplier"));
   await loadAll().catch((e) => toast(e.message));
   loadDispatch().catch(() => {});
+  loadTicketBadge().catch(() => {});
   connectRealtime();
   loadThreads().catch(() => {});
   setInterval(() => loadAll().catch(() => {}), 60_000);

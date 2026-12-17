@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Alert, Linking, Platform, Text as RNText, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
-import { Button, Card, Divider, ErrorText, InlineLoader, Input, Row, Screen, StatusPill, StickyFooter, Text } from "@/components/ui";
+import { Button, Card, Divider, ErrorText, InlineLoader, Input, ListItem, Row, Screen, StatusPill, StickyFooter, Text } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { startSharingLocation } from "@/lib/staff-location";
@@ -30,6 +30,7 @@ export default function Job() {
   const { data: job, setData, reload } = useApi<Booking>(`/bookings/${id}`);
   const { user } = useAuth();
   const me = useApi<{ status: StaffStatus }>("/staff/me");
+  const support = useApi<Support>(`/staff/jobs/${id}/support`);
   const [busy, setBusy] = useState(false);
   const [price, setPrice] = useState("");
   const [note, setNote] = useState("");
@@ -153,6 +154,7 @@ export default function Job() {
       }
       setData(await api<Booking>(`/staff/jobs/${job!.id}/status`, { body: { status: next.to } }));
       if (next.to === "en_route") void me.reload();
+      if (next.to === "in_progress") void support.reload();
       return true;
     } catch (e) {
       Alert.alert(t("Could not update"), e instanceof Error ? e.message : "");
@@ -199,6 +201,7 @@ export default function Job() {
           {job.team.length > 1 ? t(" · team of {0}", { 0: job.team.length }) : ""}
         </RNText>
       </Card>
+      {support.data ? <StartWindow job={job} support={support.data} /> : null}
       <Card>
         <Text variant="label">{t("CUSTOMER")}</Text>
         <Text style={{ fontFamily: fonts.bold, fontSize: 17 }}>{job.customer?.fullName ?? t("Customer")}</Text>
@@ -261,7 +264,65 @@ export default function Job() {
           </>
         ) : null}
       </Card>
+      <Card>
+        <Text variant="label">{t("PROBLEM ON THIS JOB?")}</Text>
+        <Text variant="small">{t("Tell the support team straight away, for example if the customer isn't home or you can't get into the building.")}</Text>
+        {support.data?.tickets.map((tk) => (
+          <ListItem
+            key={tk.id}
+            icon="⚑"
+            title={`${tk.reference} · ${t(tk.categoryLabel)}`}
+            subtitle={t(TICKET_STATUS[tk.status])}
+            onPress={() => router.push(`/ticket/${tk.id}`)}
+          />
+        ))}
+        <Button title={t("Report an issue")} variant="secondary" icon={<LineIcon name="chat" size={18} />} onPress={() => router.push(`/issue/${job.id}`)} />
+      </Card>
       <View />
     </Screen>
+  );
+}
+
+interface Support {
+  graceMinutes: number;
+  startBy: string;
+  latePenaltyAed: number;
+  penalties: { id: string; minutesLate: number; amountAed: number; status: "applied" | "under_review" | "waived"; note: string | null }[];
+  tickets: { id: string; reference: string; categoryLabel: string; status: keyof typeof TICKET_STATUS }[];
+}
+
+const TICKET_STATUS = { open: "Sent to support", in_progress: "Support is on it", resolved: "Resolved", closed: "Closed" } as const;
+const PENALTY_STATUS = { applied: "Lateness penalty", under_review: "Penalty on hold: support is reviewing", waived: "Penalty waived" } as const;
+
+const clock = (iso: string) => new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Dubai" }).format(new Date(iso));
+
+/** When the job has to start by, and any lateness penalty it brought. */
+function StartWindow({ job, support }: { job: Booking; support: Support }) {
+  const waiting = ["assigned", "en_route", "arrived"].includes(job.status);
+  const late = waiting && Date.now() > new Date(support.startBy).getTime();
+  if (!waiting && support.penalties.length === 0) return null;
+  return (
+    <Card tone={late ? "plain" : "gold"} style={late ? { borderWidth: 2, borderColor: colors.danger } : undefined}>
+      {waiting ? (
+        <>
+          <Text variant="label" style={late ? { color: colors.danger } : undefined}>{late ? t("LATE: START THE JOB NOW") : t("START WINDOW")}</Text>
+          <Text style={{ fontFamily: fonts.bold, fontSize: 17 }}>{t("Start the job by {0}", { 0: clock(support.startBy) })}</Text>
+          <Text variant="small">
+            {t("You have {0} minutes from the booked time to tap \"Start the job\". Starting later means a penalty of AED {1} for each team member.", {
+              0: support.graceMinutes,
+              1: support.latePenaltyAed,
+            })}{" "}
+            {t("If the customer is the reason for the delay, report it below first.")}
+          </Text>
+        </>
+      ) : null}
+      {support.penalties.map((p) => (
+        <View key={p.id} style={{ backgroundColor: p.status === "applied" ? colors.dangerSoft : colors.surfaceAlt, borderRadius: 12, padding: space(3), gap: 2 }}>
+          <Text style={{ fontFamily: fonts.bold, color: p.status === "applied" ? colors.danger : colors.text }}>{t(PENALTY_STATUS[p.status])}</Text>
+          <Text variant="small">{t("Started {0} min late · AED {1}", { 0: p.minutesLate, 1: p.amountAed })}</Text>
+          {p.note ? <Text variant="small">{p.note}</Text> : null}
+        </View>
+      ))}
+    </Card>
   );
 }

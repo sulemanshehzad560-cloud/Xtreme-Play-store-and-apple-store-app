@@ -216,6 +216,7 @@ main { padding: 18px 28px 56px; flex: 1; }
 .pill.unpaid, .pill.pending, .pill.partially_refunded, .pill.sub-expired { background: #eef0f4; color: var(--muted); }
 .pill.sub-pending_payment { background: var(--warn-soft); color: var(--warn); }
 .meta.warn { color: var(--warn); font-weight: 600; }
+.meta.late { color: #fff; background: var(--danger); font-weight: 700; border-radius: 8px; padding: 4px 8px; }
 
 /* Map */
 #tab-map { display: grid; grid-template-columns: 1fr 320px; gap: 14px; height: calc(100vh - 250px); min-height: 460px; }
@@ -442,3 +443,6 @@ body:has(#app.hidden) .bottom-bar, body:has(#app.hidden) .scrim { display: none 
   .bottom-bar span { font-size: 16px; }
   .bb-1 { background: var(--navy); } .bb-2 { background: #2b6de0; } .bb-3 { background: #1fa36a; } .bb-4 { background: linear-gradient(135deg, #ecd08a, #c79a33); color: var(--navy) !important; } .bb-5 { background: #6a5ad6; }
 }
+.stack { display: grid; gap: 18px; min-width: 0; }
+.form-grid > label { min-width: 0; }
+.form-grid select, .form-grid input, .form-grid textarea { min-width: 0; max-width: 100%; }

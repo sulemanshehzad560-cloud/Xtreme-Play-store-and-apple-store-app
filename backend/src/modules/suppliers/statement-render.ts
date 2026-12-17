@@ -29,8 +29,8 @@ export function statementCsv(statements: Statement[], overall: boolean) {
   if (p) out.push(["Period", `${day(p.from)} to ${lastDay(p.to)}`]);
   out.push([]);
   if (overall) {
-    out.push(["Supplier", "Opening balance (AED)", "Jobs", "Staff hours", "Work done (AED)", "Payments (AED)", "Adjustments (AED)", "Balance due (AED)"]);
-    for (const s of statements) out.push([s.supplier.name, s.openingBalanceAed, s.totals.jobs, s.totals.staffHours, s.totals.workAed, s.totals.paymentsAed, s.totals.adjustmentsAed, s.totals.closingBalanceAed]);
+    out.push(["Supplier", "Opening balance (AED)", "Jobs", "Staff hours", "Work done (AED)", "Payments (AED)", "Adjustments (AED)", "Penalties (AED)", "Balance due (AED)"]);
+    for (const s of statements) out.push([s.supplier.name, s.openingBalanceAed, s.totals.jobs, s.totals.staffHours, s.totals.workAed, s.totals.paymentsAed, s.totals.adjustmentsAed, s.totals.penaltiesAed, s.totals.closingBalanceAed]);
     out.push([]);
   }
   for (const s of statements) {
@@ -39,7 +39,7 @@ export function statementCsv(statements: Statement[], overall: boolean) {
     const pre = overall ? [s.supplier.name] : [];
     out.push([...pre, p ? day(p.from) : "", "opening", "", "Balance brought forward", "", "", "", "", s.openingBalanceAed]);
     for (const l of s.lines) out.push([...pre, ...lineRow(l)]);
-    out.push([...pre, "", "closing", "", "Balance due", s.totals.staffHours, "", s.totals.workAed, s.totals.paymentsAed, s.totals.closingBalanceAed]);
+    out.push([...pre, "", "closing", "", "Balance due", s.totals.staffHours, "", s.totals.workAed, Math.round((s.totals.paymentsAed + s.totals.penaltiesAed) * 100) / 100, s.totals.closingBalanceAed]);
     out.push([]);
   }
   return "\ufeff" + out.map((r) => r.map(csvCell).join(",")).join("\r\n");
@@ -54,14 +54,14 @@ export function statementHtml(statements: Statement[], overall: boolean, generat
 
   const summary = overall
     ? `<h2>Summary</h2>
-      <table><thead><tr><th>Supplier</th><th class="n">Opening</th><th class="n">Jobs</th><th class="n">Staff hours</th><th class="n">Work done</th><th class="n">Payments</th><th class="n">Adjustments</th><th class="n">Balance due</th></tr></thead>
+      <table><thead><tr><th>Supplier</th><th class="n">Opening</th><th class="n">Jobs</th><th class="n">Staff hours</th><th class="n">Work done</th><th class="n">Payments</th><th class="n">Adjustments</th><th class="n">Penalties</th><th class="n">Balance due</th></tr></thead>
       <tbody>${statements
         .map(
           (s) =>
-            `<tr><td><b>${esc(s.supplier.name)}</b>${s.supplier.active ? "" : ' <small class="muted">(paused)</small>'}</td><td class="n">${money(s.openingBalanceAed)}</td><td class="n">${s.totals.jobs}</td><td class="n">${s.totals.staffHours}</td><td class="n">${money(s.totals.workAed)}</td><td class="n">${money(s.totals.paymentsAed)}</td><td class="n">${money(s.totals.adjustmentsAed)}</td><td class="n"><b>${money(s.totals.closingBalanceAed)}</b></td></tr>`,
+            `<tr><td><b>${esc(s.supplier.name)}</b>${s.supplier.active ? "" : ' <small class="muted">(paused)</small>'}</td><td class="n">${money(s.openingBalanceAed)}</td><td class="n">${s.totals.jobs}</td><td class="n">${s.totals.staffHours}</td><td class="n">${money(s.totals.workAed)}</td><td class="n">${money(s.totals.paymentsAed)}</td><td class="n">${money(s.totals.adjustmentsAed)}</td><td class="n">${money(s.totals.penaltiesAed)}</td><td class="n"><b>${money(s.totals.closingBalanceAed)}</b></td></tr>`,
         )
         .join("")}</tbody>
-      <tfoot><tr><td>Total</td><td class="n">${money(sum((s) => s.openingBalanceAed))}</td><td class="n">${statements.reduce((a, s) => a + s.totals.jobs, 0)}</td><td class="n">${sum((s) => s.totals.staffHours)}</td><td class="n">${money(sum((s) => s.totals.workAed))}</td><td class="n">${money(sum((s) => s.totals.paymentsAed))}</td><td class="n">${money(sum((s) => s.totals.adjustmentsAed))}</td><td class="n">${money(sum((s) => s.totals.closingBalanceAed))}</td></tr></tfoot></table>`
+      <tfoot><tr><td>Total</td><td class="n">${money(sum((s) => s.openingBalanceAed))}</td><td class="n">${statements.reduce((a, s) => a + s.totals.jobs, 0)}</td><td class="n">${sum((s) => s.totals.staffHours)}</td><td class="n">${money(sum((s) => s.totals.workAed))}</td><td class="n">${money(sum((s) => s.totals.paymentsAed))}</td><td class="n">${money(sum((s) => s.totals.adjustmentsAed))}</td><td class="n">${money(sum((s) => s.totals.penaltiesAed))}</td><td class="n">${money(sum((s) => s.totals.closingBalanceAed))}</td></tr></tfoot></table>`
     : "";
 
   const section = (s: Statement) => `
@@ -70,7 +70,7 @@ export function statementHtml(statements: Statement[], overall: boolean, generat
       <div class="boxes">
         <div><span>Opening balance</span><b>AED ${money(s.openingBalanceAed)}</b></div>
         <div><span>Work done · ${s.totals.jobs} job${s.totals.jobs === 1 ? "" : "s"} · ${s.totals.staffHours} h</span><b>AED ${money(s.totals.workAed)}</b></div>
-        <div><span>Paid${s.totals.adjustmentsAed ? " & adjusted" : ""}</span><b>AED ${money(s.totals.paymentsAed - s.totals.adjustmentsAed)}</b></div>
+        <div><span>Paid${s.totals.adjustmentsAed ? " & adjusted" : ""}${s.totals.penaltiesAed ? " · penalties" : ""}</span><b>AED ${money(s.totals.paymentsAed - s.totals.adjustmentsAed + s.totals.penaltiesAed)}</b></div>
         <div class="due"><span>Balance due${s.totals.closingBalanceAed < 0 ? " (supplier in credit)" : ""}</span><b>AED ${money(s.totals.closingBalanceAed)}</b></div>
       </div>
       ${s.jobsWithoutRate ? `<p class="warn">${s.jobsWithoutRate} job${s.jobsWithoutRate === 1 ? "" : "s"} had no hourly rate set for that day and count as AED 0. Set the rate in the dashboard and download again.</p>` : ""}
@@ -89,7 +89,7 @@ export function statementHtml(statements: Statement[], overall: boolean, generat
               : '<tr><td colspan="8" class="muted">No jobs, payments or adjustments in this period.</td></tr>'
           }
         </tbody>
-        <tfoot><tr><td colspan="3">Balance due to ${esc(s.supplier.name)}</td><td class="n">${s.totals.staffHours}</td><td></td><td class="n">${money(s.totals.workAed)}</td><td class="n">${money(s.totals.paymentsAed)}</td><td class="n">AED ${money(s.totals.closingBalanceAed)}</td></tr></tfoot>
+        <tfoot><tr><td colspan="3">Balance due to ${esc(s.supplier.name)}</td><td class="n">${s.totals.staffHours}</td><td></td><td class="n">${money(s.totals.workAed)}</td><td class="n">${money(s.totals.paymentsAed + s.totals.penaltiesAed)}</td><td class="n">AED ${money(s.totals.closingBalanceAed)}</td></tr></tfoot>
       </table>
     </section>`;
 
@@ -127,7 +127,7 @@ export function statementHtml(statements: Statement[], overall: boolean, generat
   td { padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
   .n { text-align:right; white-space:nowrap; }
   tr.sub td { background:#f8f6f1; font-style:italic; }
-  tr.payment td { background:#f2faf5; } tr.adjustment td { background:var(--gold-soft); }
+  tr.payment td { background:#f2faf5; } tr.adjustment td { background:var(--gold-soft); } tr.penalty td { background:#fdeeee; }
   tfoot td { font-weight:800; color:var(--navy); border-top:2px solid var(--navy); border-bottom:0; }
   .warn { background:#fdf1dc; color:#8a5600; padding:8px 12px; border-radius:8px; font-weight:600; }
   section.supplier + section.supplier { margin-top:26px; }
@@ -158,6 +158,6 @@ export function statementHtml(statements: Statement[], overall: boolean, generat
   </div>
   ${summary}
   ${statements.map(section).join("")}
-  <footer><span>Work done = staff hours on completed jobs × the hourly rate in force that day. Balance due is what Xtreme owes the supplier.</span><span>Xtreme Facilities Management · Abu Dhabi</span></footer>
+  <footer><span>Work done = staff hours on completed jobs × the hourly rate in force that day, less payments, adjustments and lateness penalties. Balance due is what Xtreme owes the supplier.</span><span>Xtreme Facilities Management · Abu Dhabi</span></footer>
 </div></body></html>`;
 }

@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, lt } from "drizzle-orm";
 import type { Database } from "../../db/client.js";
-import { bookingAssignments, bookings, staffProfiles, supplierEntries, supplierRates, suppliers } from "../../db/schema.js";
+import { bookingAssignments, bookings, staffPenalties, staffProfiles, supplierEntries, supplierRates, suppliers } from "../../db/schema.js";
 import { badRequest, conflict, notFound } from "../../lib/errors.js";
 import { serviceName } from "../catalog/catalog.js";
 import { isUniqueViolation } from "../bookings/booking.service.js";
@@ -17,7 +17,7 @@ const aed = (minor: number) => Math.round(minor) / 100;
 
 export interface StatementLine {
   date: string;
-  type: "job" | "payment" | "adjustment";
+  type: "job" | "payment" | "adjustment" | "penalty";
   reference: string;
   description: string;
   staffHours: number | null;
@@ -35,7 +35,7 @@ export interface Statement {
   currency: "AED";
   currentRateAed: number | null;
   openingBalanceAed: number;
-  totals: { jobs: number; staffHours: number; workAed: number; paymentsAed: number; adjustmentsAed: number; closingBalanceAed: number };
+  totals: { jobs: number; staffHours: number; workAed: number; paymentsAed: number; adjustmentsAed: number; penaltiesAed: number; closingBalanceAed: number };
   /** Completed jobs in the period with no rate in force on their day; they count as 0. */
   jobsWithoutRate: number;
   lines: StatementLine[];
@@ -209,12 +209,37 @@ export class SupplierAccountService {
         },
       });
     }
+    // Lateness penalties on the supplier's staff (applied by the office) come off what's owed.
+    const penalties = await this.db
+      .select({ p: staffPenalties, reference: bookings.reference, staffName: staffProfiles.displayName })
+      .from(staffPenalties)
+      .innerJoin(staffProfiles, eq(staffProfiles.userId, staffPenalties.staffId))
+      .innerJoin(bookings, eq(bookings.id, staffPenalties.bookingId))
+      .where(and(eq(staffProfiles.supplierId, supplierId), eq(staffPenalties.status, "applied"), lt(staffPenalties.createdAt, period.to)));
+    for (const { p, reference, staffName } of penalties) {
+      if (p.amountMinor <= 0) continue;
+      items.push({
+        at: p.createdAt,
+        debit: 0,
+        credit: p.amountMinor,
+        line: {
+          date: p.createdAt.toISOString(),
+          type: "penalty",
+          reference,
+          description: `Late start penalty · ${staffName} (${p.minutesLate} min late)`,
+          staffHours: null,
+          rateAed: null,
+          debitAed: 0,
+          creditAed: aed(p.amountMinor),
+        },
+      });
+    }
     items.sort((a, b) => a.at.getTime() - b.at.getTime());
 
     let opening = 0;
     let balance = 0;
     const lines: StatementLine[] = [];
-    const totals = { jobs: 0, staffMinutes: 0, work: 0, payments: 0, adjustments: 0 };
+    const totals = { jobs: 0, staffMinutes: 0, work: 0, payments: 0, adjustments: 0, penalties: 0 };
     let jobsWithoutRate = 0;
     for (const it of items) {
       if (it.at < period.from) {
@@ -230,9 +255,10 @@ export class SupplierAccountService {
         totals.work += it.debit;
         if (it.noRate) jobsWithoutRate += 1;
       } else if (it.line.type === "payment") totals.payments += it.credit;
+      else if (it.line.type === "penalty") totals.penalties += it.credit;
       else totals.adjustments += it.adjustment ?? 0;
     }
-    const closing = opening + totals.work - totals.payments + totals.adjustments;
+    const closing = opening + totals.work - totals.payments + totals.adjustments - totals.penalties;
     return {
       supplier: { id: s.id, name: s.name, contactName: s.contactName, contactPhone: s.contactPhone, email: s.email, active: s.active },
       period: { from: period.from.toISOString(), to: period.to.toISOString() },
@@ -248,6 +274,7 @@ export class SupplierAccountService {
         workAed: aed(totals.work),
         paymentsAed: aed(totals.payments),
         adjustmentsAed: aed(totals.adjustments),
+        penaltiesAed: aed(totals.penalties),
         closingBalanceAed: aed(closing),
       },
       jobsWithoutRate,
@@ -272,6 +299,7 @@ export class SupplierAccountService {
         workAed: sum((s) => s.totals.workAed),
         paymentsAed: sum((s) => s.totals.paymentsAed),
         adjustmentsAed: sum((s) => s.totals.adjustmentsAed),
+        penaltiesAed: sum((s) => s.totals.penaltiesAed),
         closingBalanceAed: sum((s) => s.totals.closingBalanceAed),
       },
       statements,

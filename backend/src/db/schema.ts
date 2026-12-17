@@ -627,6 +627,97 @@ export const appSettings = pgTable("app_settings", {
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });
 
+// ---------------------------------------------------------------- support tickets & penalties
+
+// Issues staff report from a job (mostly on the customer's side) and issues supplier companies
+// raise, for the office's support team to handle.
+export const ticketCategory = pgEnum("ticket_category", [
+  "customer_not_home",
+  "no_access",
+  "customer_delayed",
+  "extra_work_requested",
+  "payment_issue",
+  "safety_concern",
+  "supplier_issue",
+  "other",
+]);
+export const ticketStatus = pgEnum("ticket_status", ["open", "in_progress", "resolved", "closed"]);
+export const ticketRefSeq = pgSequence("ticket_ref_seq", { startWith: 1001 });
+
+export const supportTickets = pgTable(
+  "support_tickets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    reference: text("reference")
+      .notNull()
+      .default(sql`'TK-' || nextval('ticket_ref_seq')::text`),
+    bookingId: uuid("booking_id").references(() => bookings.id, { onDelete: "set null" }),
+    raisedBy: uuid("raised_by").references(() => users.id, { onDelete: "set null" }),
+    raisedByRole: userRole("raised_by_role").notNull(),
+    /** Set when a supplier (or one of its staff) raised it, so the supplier sees it. */
+    supplierId: uuid("supplier_id").references(() => suppliers.id, { onDelete: "set null" }),
+    category: ticketCategory("category").notNull(),
+    description: text("description").notNull(),
+    status: ticketStatus("status").notNull().default("open"),
+    resolution: text("resolution"),
+    handledBy: uuid("handled_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+    resolvedAt: ts("resolved_at"),
+  },
+  (t) => [
+    uniqueIndex("support_tickets_reference_unique").on(t.reference),
+    index("support_tickets_status_idx").on(t.status, t.createdAt),
+    index("support_tickets_booking_idx").on(t.bookingId),
+  ],
+);
+
+export const ticketMessages = pgTable(
+  "ticket_messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ticketId: uuid("ticket_id")
+      .notNull()
+      .references(() => supportTickets.id, { onDelete: "cascade" }),
+    authorId: uuid("author_id").references(() => users.id, { onDelete: "set null" }),
+    authorRole: userRole("author_role").notNull(),
+    body: text("body").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("ticket_messages_ticket_idx").on(t.ticketId, t.createdAt)],
+);
+
+// applied: counts (and comes off a supplier's statement). under_review: a customer-side issue
+// was reported for the job, so support decides. waived: cancelled by the office.
+export const penaltyStatus = pgEnum("penalty_status", ["applied", "under_review", "waived"]);
+
+/** A late start: the job began after the start window (booked time + grace minutes). */
+export const staffPenalties = pgTable(
+  "staff_penalties",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    bookingId: uuid("booking_id")
+      .notNull()
+      .references(() => bookings.id, { onDelete: "cascade" }),
+    staffId: uuid("staff_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull().default("late_start"),
+    minutesLate: integer("minutes_late").notNull(),
+    amountMinor: integer("amount_minor").notNull(),
+    status: penaltyStatus("status").notNull(),
+    note: text("note"),
+    decidedBy: uuid("decided_by").references(() => users.id, { onDelete: "set null" }),
+    decidedAt: ts("decided_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("staff_penalties_booking_staff_kind_unique").on(t.bookingId, t.staffId, t.kind),
+    index("staff_penalties_staff_idx").on(t.staffId, t.createdAt),
+    check("staff_penalties_amount_nonneg", sql`${t.amountMinor} >= 0`),
+  ],
+);
+
 // ---------------------------------------------------------------- notifications
 
 export const pushTokens = pgTable(

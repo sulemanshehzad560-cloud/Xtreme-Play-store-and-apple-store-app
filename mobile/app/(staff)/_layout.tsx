@@ -17,6 +17,8 @@ export default function StaffLayout() {
       <Stack.Screen name="index" options={{ headerShown: false }} />
       <Stack.Screen name="job/[id]" options={{ title: t("Job") }} />
       <Stack.Screen name="chat/[id]" options={{ title: t("Messages") }} />
+      <Stack.Screen name="issue/[id]" options={{ title: t("Report an issue") }} />
+      <Stack.Screen name="ticket/[id]" options={{ title: t("Ticket") }} />
     </Stack>
   );
 }

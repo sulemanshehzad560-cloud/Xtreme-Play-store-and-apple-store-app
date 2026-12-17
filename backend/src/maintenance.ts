@@ -42,8 +42,12 @@ export function scheduleMaintenance(c: Container, log: FastifyBaseLogger): () =>
   // Scheduled seasonal offers are announced within a few minutes of going live.
   const offers = setInterval(() => void c.promotions.announceDue().catch((err) => log.error({ err }, "offer announcement failed")), 5 * 60_000);
   offers.unref();
+  // Jobs past their start window: the office and the team are told within a minute.
+  const late = setInterval(() => void c.punctuality.alertOverdue().catch((err) => log.error({ err }, "start-window check failed")), 60_000);
+  late.unref();
   return () => {
     clearInterval(timer);
     clearInterval(offers);
+    clearInterval(late);
   };
 }
