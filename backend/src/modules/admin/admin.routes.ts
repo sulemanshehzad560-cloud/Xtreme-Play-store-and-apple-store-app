@@ -342,6 +342,25 @@ export async function adminRoutes(app: FastifyInstance, c: Container) {
       }),
   );
 
+  r.delete(
+    "/admin/payments/:id",
+    { schema: { tags, summary: "Delete a payment attempt where no money was taken (test tries, abandoned checkouts)", params: uuidParam } },
+    async (req) => {
+      const gone = await c.payments.deleteAttempt(req.params.id, req.user);
+      await c.admin.audit(req.user.id, "payment.deleted", "payment", gone.id, { bookingId: gone.bookingId, status: gone.status, amountAed: gone.amountAed });
+      return gone;
+    },
+  );
+  r.post(
+    "/admin/payments/clear-attempts",
+    { schema: { tags, summary: "Delete every payment attempt where no money was taken" } },
+    async (req) => {
+      const result = await c.payments.clearAttempts(req.user);
+      await c.admin.audit(req.user.id, "payment.attempts_cleared", "payment", null, result);
+      return result;
+    },
+  );
+
   // Customers
   r.post(
     "/admin/users/:id/block",

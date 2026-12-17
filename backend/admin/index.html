@@ -238,7 +238,13 @@
           </section>
         </div>
       </div>
-      <div id="tab-payments" class="tab-panel hidden"><table class="table" id="payments-table"></table></div>
+      <div id="tab-payments" class="tab-panel hidden">
+        <div class="toolbar">
+          <span class="muted grow">Attempts where no money was taken (test tries, abandoned or failed checkouts) can be deleted. Payments that took money stay on record: refund them instead.</span>
+          <button type="button" class="btn danger" id="clear-attempts">🗑 Clear unpaid attempts</button>
+        </div>
+        <table class="table" id="payments-table"></table>
+      </div>
       <div id="tab-tickets" class="tab-panel hidden">
         <div class="toolbar">
           <div class="seg" id="ticket-seg">

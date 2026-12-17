@@ -28,6 +28,8 @@ export type PayMethod = "card" | "cash";
 
 const CURRENCY = COMPANY.currency;
 const SETTLED: PaymentStatus[] = ["captured", "partially_refunded", "refunded"];
+/** Payment attempts where no money was taken; the office can delete these. */
+const DELETABLE: PaymentStatus[] = ["pending", "failed", "cancelled"];
 
 export class PaymentService {
   private readonly paidListeners: ((bookingId: string) => Promise<void>)[] = [];
@@ -319,6 +321,59 @@ export class PaymentService {
       .orderBy(desc(payments.createdAt))
       .limit(filter.limit);
     return rows.map((r) => ({ ...this.view(r.payment), bookingReference: r.reference }));
+  }
+
+  /**
+   * Deletes a payment attempt where no money was taken (a test try, an abandoned or failed
+   * checkout). A pending Ziina attempt is checked with Ziina first, so one the customer has
+   * just paid is never deleted. Payments that took money are refunded, never deleted.
+   */
+  async deleteAttempt(paymentId: string, admin: Actor) {
+    let payment = await this.load(paymentId);
+    if (payment.status === "pending" || payment.status === "authorised") payment = await this.reconcile(payment);
+    if (!DELETABLE.includes(payment.status) || payment.refundedMinor > 0) {
+      throw conflict("money_taken", "Money was taken on this payment, so it stays on record. Refund it instead.");
+    }
+    const [gone] = await this.db
+      .delete(payments)
+      .where(and(eq(payments.id, payment.id), inArray(payments.status, DELETABLE)))
+      .returning();
+    if (!gone) throw conflict("money_taken", "This payment changed while deleting it. Refresh and try again.");
+    await this.db.insert(bookingEvents).values({
+      bookingId: gone.bookingId,
+      type: "payment_attempt_deleted",
+      actorId: admin.id,
+      actorRole: admin.role,
+      data: { paymentId: gone.id, provider: gone.provider, status: gone.status, amountMinor: gone.amountMinor },
+    });
+    await this.rollUp(gone.bookingId);
+    return this.view(gone);
+  }
+
+  /**
+   * Deletes every payment attempt where no money was taken: failed and cancelled ones, and
+   * pending ones older than an hour (abandoned checkouts) once Ziina confirms they weren't paid.
+   * Newer pending attempts stay, as the customer may be paying right now.
+   */
+  async clearAttempts(admin: Actor) {
+    const cutoff = new Date(Date.now() - 60 * 60e3);
+    const rows = await this.db.select().from(payments).where(inArray(payments.status, DELETABLE));
+    let deleted = 0;
+    let kept = 0;
+    for (const row of rows) {
+      if (row.status === "pending" && row.createdAt > cutoff) {
+        kept++;
+        continue;
+      }
+      try {
+        await this.deleteAttempt(row.id, admin);
+        deleted++;
+      } catch (err) {
+        kept++;
+        this.log.warn({ err, paymentId: row.id }, "payment attempt kept");
+      }
+    }
+    return { deleted, kept };
   }
 
   /** Refunds part or all of what is left on a payment. */

@@ -845,13 +845,53 @@ $("#refresh-system").addEventListener("click", () => loadAdminTab().catch((err) 
 // ------------------------------------------------------------------ payments
 
 function renderPayments() {
-  $("#payments-table").innerHTML = `<tr><th>When</th><th>Booking</th><th>Method</th><th>Amount</th><th>Refunded</th><th>Status</th></tr>${state.payments
+  $("#payments-table").innerHTML = `<tr><th>When</th><th>Booking</th><th>Method</th><th>Amount</th><th>Refunded</th><th>Status</th><th></th></tr>${state.payments
     .map(
       (p) => `<tr><td>${when(p.createdAt)}</td><td>${esc(p.bookingReference)}</td><td>${esc(p.method)}${p.kind === "deposit" ? " · deposit (cash booking)" : ""}${p.instalments ? ` · ${p.instalments}x` : ""}</td>
-      <td>${aed(p.amountAed)}</td><td>${p.refundedAed ? aed(p.refundedAed) : "—"}</td><td><span class="pill ${p.status}">${esc(p.status.replace("_", " "))}</span></td></tr>`,
+      <td>${aed(p.amountAed)}</td><td>${p.refundedAed ? aed(p.refundedAed) : "—"}</td><td><span class="pill ${p.status}">${esc(p.status.replace("_", " "))}</span></td>
+      <td class="actions-cell">${UNPAID_ATTEMPT.includes(p.status) && !p.refundedAed ? `<button class="btn outline small" data-del-payment="${p.id}">Delete</button>` : ""}</td></tr>`,
     )
-    .join("") || '<tr><td colspan="6" class="muted">No payments yet. Card payments, deposits and collected cash appear here.</td></tr>'}`;
+    .join("") || '<tr><td colspan="7" class="muted">No payments yet. Card payments, deposits and collected cash appear here.</td></tr>'}`;
 }
+
+/** Attempts where no money was taken: the office can delete them. */
+const UNPAID_ATTEMPT = ["pending", "failed", "cancelled"];
+
+$("#payments-table").addEventListener("click", async (e) => {
+  const btn = e.target.closest("[data-del-payment]");
+  if (!btn) return;
+  const p = state.payments.find((x) => x.id === btn.dataset.delPayment);
+  try {
+    await sure({
+      title: "Delete this payment attempt?",
+      message: `${p ? `${p.bookingReference} · ${aed(p.amountAed)} · ${p.status}. ` : ""}No money was taken on it. It is removed from the list and the booking goes back to unpaid if it has no other payment.`,
+      confirm: "Delete",
+      danger: true,
+    });
+    await api(`/admin/payments/${btn.dataset.delPayment}`, { method: "DELETE" });
+    toast("Payment attempt deleted");
+    await loadAll();
+  } catch (err) {
+    if (err?.message) toast(err.message);
+  }
+});
+
+$("#clear-attempts").addEventListener("click", async () => {
+  try {
+    const n = state.payments.filter((p) => UNPAID_ATTEMPT.includes(p.status)).length;
+    await sure({
+      title: "Clear all unpaid payment attempts?",
+      message: `Deletes every pending, failed and cancelled attempt${n ? ` (${n} in this list)` : ""}. Pending attempts from the last hour stay, as a customer may be paying right now. Payments that took money are never deleted.`,
+      confirm: "Clear attempts",
+      danger: true,
+    });
+    const r = await api("/admin/payments/clear-attempts", { method: "POST", body: {} });
+    toast(r.deleted ? `${r.deleted} attempt${r.deleted === 1 ? "" : "s"} deleted${r.kept ? ` · ${r.kept} kept (recent or couldn't be checked)` : ""}` : "Nothing to clear");
+    await loadAll();
+  } catch (err) {
+    if (err?.message) toast(err.message);
+  }
+});
 
 // ------------------------------------------------------------------ subscriptions
 
