@@ -44,6 +44,10 @@ export async function staffRoutes(app: FastifyInstance, c: Container) {
     async (req) => c.staff.ingest(req.user.id, req.body.pings),
   );
 
+  r.get("/staff/me/account", { schema: { tags, summary: "Cash I collected and hold for Xtreme, cash handed over, and my completed jobs" } }, async (req) =>
+    c.cash.account(req.user.id),
+  );
+
   r.get(
     "/staff/me/jobs",
     { schema: { tags, summary: "My assigned jobs", querystring: z.object({ scope: z.enum(["active", "past"]).default("active") }) } },

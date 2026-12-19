@@ -1387,6 +1387,7 @@ document.querySelectorAll(".tab").forEach((t) =>
     if (t.dataset.tab === "messages") loadThreads().catch((e) => toast(e.message));
     if (t.dataset.tab === "admin") loadAdminTab().catch((e) => toast(e.message));
     if (t.dataset.tab === "tickets") loadTicketsTab().catch((e) => toast(e.message));
+    if (t.dataset.tab === "staff") loadCash().catch((e) => toast(e.message));
     if (t.dataset.tab === "suppliers") loadSuppliers().catch((e) => toast(e.message));
     if (t.dataset.tab === "supplier") loadSupplierView().catch((e) => toast(e.message));
     if (t.dataset.tab === "map") {
@@ -2129,6 +2130,86 @@ $("#sup-new-ticket").addEventListener("click", async () => {
     },
   );
 });
+
+// ------------------------------------------------------------------ cash staff hold for Xtreme
+
+async function loadCash() {
+  const r = await api("/admin/cash");
+  $("#cash-total").textContent = aed(r.totalHeldAed);
+  $("#cash-table").innerHTML = r.staff.length
+    ? `<tr><th>Staff</th><th>Collected</th><th>Handed over</th><th>Holds now</th><th>Last cash job</th><th></th></tr>${r.staff
+        .map(
+          (x) => `<tr><td><b>${esc(x.name)}</b><br><small class="muted">${esc(x.employeeCode)}${x.supplierCompany ? ` · ${esc(x.supplierCompany)}` : ""}</small></td>
+          <td>${aed(x.collectedAed)}</td><td>${aed(x.handedOverAed)}</td>
+          <td>${x.heldAed > 0 ? `<b class="owed">${aed(x.heldAed)}</b>` : '<span class="pill completed">settled</span>'}</td>
+          <td>${x.lastCollectedAt ? when(x.lastCollectedAt) : "—"}</td>
+          <td class="actions-cell"><button class="btn outline small" data-cash="${x.staffId}">Statement</button>${x.heldAed > 0 ? `<button class="btn gold small" data-handover="${x.staffId}">Record handover</button>` : ""}</td></tr>`,
+        )
+        .join("")}`
+    : '<tr><td class="muted">No staff hold cash. When a team collects cash on a job it shows here.</td></tr>';
+}
+
+$("#cash-table").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-cash],[data-handover]");
+  if (!b) return;
+  if (b.dataset.handover) return recordHandover(b.dataset.handover);
+  cashStatement(b.dataset.cash).catch((err) => toast(err.message));
+});
+
+function cashEntryRow(x) {
+  return x.type === "collected"
+    ? `<tr><td>${when(x.at)}</td><td>Cash from customer<br><small class="muted">${esc(x.reference)} · ${esc(x.service)}${x.area ? ` · ${esc(x.area)}` : ""}</small></td><td class="owed">+ ${aed(x.amountAed)}</td><td></td></tr>`
+    : `<tr><td>${when(x.at)}</td><td>Handed to the office<br><small class="muted">received by ${esc(x.receivedBy)}${x.note ? ` · ${esc(x.note)}` : ""}</small></td><td>− ${aed(x.amountAed)}</td>
+       <td class="actions-cell"><button type="button" class="btn outline small" data-undo-handover="${x.id}">Remove</button></td></tr>`;
+}
+
+async function cashStatement(staffId) {
+  const a = await api(`/admin/staff/${staffId}/cash`);
+  $("#modal").classList.add("wide");
+  modal(
+    `<h2>${esc(a.name)} · cash account</h2>
+     <div class="cash-summary">
+       <div><small class="muted">Collected</small><b>${aed(a.collectedAed)}</b></div>
+       <div><small class="muted">Handed over</small><b>${aed(a.handedOverAed)}</b></div>
+       <div class="${a.heldAed > 0 ? "owed-box" : ""}"><small class="muted">Holds for Xtreme</small><b>${aed(a.heldAed)}</b></div>
+       <div><small class="muted">Jobs this month</small><b>${a.jobs.completedThisMonth} · ${a.jobs.hoursThisMonth} h</b></div>
+     </div>
+     <table class="table" id="cash-entries">${a.entries.length ? `<tr><th>When</th><th>What</th><th>Amount</th><th></th></tr>${a.entries.map(cashEntryRow).join("")}` : '<tr><td class="muted">No cash yet.</td></tr>'}</table>
+     <div class="modal-actions"><button class="btn outline" value="cancel" formnovalidate>Close</button>${a.heldAed > 0 ? '<button class="btn gold" type="button" id="cash-handover-btn">Record handover</button>' : ""}</div>`,
+    async () => {},
+  );
+  $("#cash-handover-btn")?.addEventListener("click", () => recordHandover(staffId, a));
+  $("#cash-entries").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-undo-handover]");
+    if (!b) return;
+    try {
+      await sure({ title: "Remove this handover?", message: "Use this only if it was recorded by mistake. The amount goes back to what the staff member holds.", confirm: "Remove", danger: true });
+      await api(`/admin/cash-handovers/${b.dataset.undoHandover}`, { method: "DELETE" });
+      toast("Handover removed");
+      await Promise.all([loadCash(), cashStatement(staffId)]);
+    } catch (err) {
+      if (err?.message) toast(err.message);
+    }
+  });
+}
+
+async function recordHandover(staffId, account) {
+  const a = account ?? (await api(`/admin/staff/${staffId}/cash`));
+  modal(
+    `<h2>Cash handed over by ${esc(a.name)}</h2>
+     <p class="muted">${esc(a.name)} holds ${aed(a.heldAed)} for Xtreme. Count the cash, then record what you received. They get a notification.</p>
+     <div class="form-grid">
+       <label>Amount received (AED)<input name="amount" type="number" min="0.01" step="0.01" max="${a.heldAed}" value="${a.heldAed}" required /></label>
+       <label>Note (optional)<input name="note" maxlength="300" placeholder="e.g. Counted at the office" /></label>
+     </div>
+     <div class="modal-actions"><button class="btn outline" value="cancel" formnovalidate>Cancel</button><button class="btn primary">Record handover</button></div>`,
+    async (form) => {
+      const r = await api(`/admin/staff/${staffId}/cash-handovers`, { body: { amountAed: Number(form.get("amount")), note: form.get("note") || null } });
+      toast(r.heldAed > 0 ? `Recorded · still holds ${aed(r.heldAed)}` : "Recorded · fully settled");
+      await loadCash();
+    },
+  );
+}
 
 // ------------------------------------------------------------------ shell: quick actions, phone bar, drawer
 

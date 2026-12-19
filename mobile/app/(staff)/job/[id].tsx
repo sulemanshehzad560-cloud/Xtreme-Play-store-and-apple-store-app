@@ -113,7 +113,7 @@ export default function Job() {
 
   /** Records the cash the customer handed over, after the team confirms the amount. */
   function confirmCash(after?: () => void) {
-    Alert.alert(t("Cash collected?"), t("Confirm you received {0} in cash from the customer.", { 0: aed(cashDue) }), [
+    Alert.alert(t("Cash collected?"), t("Confirm you received {0} in cash from the customer. It shows in My account until you hand it to the Xtreme office.", { 0: aed(cashDue) }), [
       { text: t("Not yet"), style: "cancel" },
       {
         text: t("Yes, collected"),

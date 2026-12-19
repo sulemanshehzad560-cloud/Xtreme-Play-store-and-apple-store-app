@@ -31,6 +31,7 @@ import { StaffService } from "./modules/staff/staff.service.js";
 import { SupplierService } from "./modules/suppliers/supplier.service.js";
 import { AutoAssignService } from "./modules/bookings/auto-assign.js";
 import { PunctualityService } from "./modules/tickets/punctuality.js";
+import { CashService } from "./modules/staff/cash.service.js";
 import { TicketService } from "./modules/tickets/ticket.service.js";
 import { SupplierAccountService } from "./modules/suppliers/supplier-accounts.js";
 import { PricingService, defaultPricing, pricing } from "./modules/catalog/pricing.js";
@@ -59,6 +60,7 @@ export interface Container {
   supplierAccounts: SupplierAccountService;
   dispatch: AutoAssignService;
   punctuality: PunctualityService;
+  cash: CashService;
   tickets: TicketService;
   prices: PricingService;
   users: UserService;
@@ -206,9 +208,10 @@ export function createContainer(env: Env, log: FastifyBaseLogger, overrides: Con
   });
   const punctuality = new PunctualityService(db, () => dispatch.settings(), notifications, (...a) => admin.audit(...a), log);
   const tickets = new TicketService(db, notifications, hub, punctuality);
+  const cash = new CashService(db, notifications, (...a) => admin.audit(...a));
   bookings.onStatusChange(async (booking) => {
     await punctuality.onStatusChange(booking).catch((err: unknown) => log.error({ err }, "lateness check failed"));
   });
   payments.onPaid((bookingId) => invoices.sendIfDue(bookingId));
-  return { env, db, pool, hub, sms, push, verifiers, tokens, otp, auth, notifications, bookings, bookingPhotos, bookingContact, voice, calls, staff, suppliers, supplierAccounts, dispatch, punctuality, tickets, users, hosted, payments, admin, mailer, invoices, subscriptions, promotions, support, prices };
+  return { env, db, pool, hub, sms, push, verifiers, tokens, otp, auth, notifications, bookings, bookingPhotos, bookingContact, voice, calls, staff, suppliers, supplierAccounts, dispatch, punctuality, cash, tickets, users, hosted, payments, admin, mailer, invoices, subscriptions, promotions, support, prices };
 }

@@ -5,7 +5,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Button, Card, InlineLoader, Row, Screen, StatusPill, Text } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { STAFF_LABEL, when } from "@/lib/format";
+import { aed, STAFF_LABEL, when } from "@/lib/format";
 import { ServiceIcon } from "@/components/art/ServiceIcon";
 import { BrandMark } from "@/components/BrandMark";
 import { startSharingLocation, stopSharingLocation } from "@/lib/staff-location";
@@ -25,6 +25,7 @@ export default function StaffHome() {
   const { lang, setLang } = useLanguage();
   const me = useApi<Me>("/staff/me");
   const jobs = useApi<Booking[]>("/staff/me/jobs?scope=active");
+  const account = useApi<{ heldAed: number; jobs: { completedThisMonth: number } }>("/staff/me/account");
   const [busy, setBusy] = useState(false);
 
   async function setDuty(status: "available" | "on_break" | "off_duty") {
@@ -111,6 +112,21 @@ export default function StaffHome() {
       </View>
 
       <Screen edges={["left", "right"]}>
+        <Card onPress={() => router.push("/account")} tone={(account.data?.heldAed ?? 0) > 0 ? "gold" : "plain"}>
+          <Row style={{ alignItems: "center", gap: space(3) }}>
+            <RNText style={{ fontSize: 26 }}>💵</RNText>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={{ fontFamily: fonts.bold }}>{t("My account")}</Text>
+              <Text variant="small">
+                {(account.data?.heldAed ?? 0) > 0
+                  ? t("Cash to hand to the office: {0}", { 0: aed(account.data!.heldAed) })
+                  : t("Cash, handovers and job history")}
+                {account.data ? ` · ${t("{0} jobs this month", { 0: account.data.jobs.completedThisMonth })}` : ""}
+              </Text>
+            </View>
+            <Text style={{ color: colors.faint, fontSize: 22 }}>›</Text>
+          </Row>
+        </Card>
         <Row style={{ justifyContent: "space-between" }}>
           <Text variant="heading">{t("Your jobs")}</Text>
           <Text variant="small">{all.length}{" "}{t("assigned")}</Text>

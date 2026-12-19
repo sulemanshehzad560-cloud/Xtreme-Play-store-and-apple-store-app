@@ -266,6 +266,8 @@ export class PaymentService {
         currency: CURRENCY,
         providerRef: `cash-${booking.id}`,
         capturedAt: new Date(),
+        // Staff hold the cash until they hand it to the office; cash the office takes itself is already there.
+        collectedBy: actor.role === "staff" ? actor.id : null,
       })
       .onConflictDoNothing()
       .returning();

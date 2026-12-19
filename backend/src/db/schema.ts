@@ -580,14 +580,34 @@ export const payments = pgTable(
     instalments: smallint("instalments"),
     failureReason: text("failure_reason"),
     capturedAt: ts("captured_at"),
+    /** Cash: the staff member who took it from the customer and owes it to the office. */
+    collectedBy: uuid("collected_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
   (t) => [
     index("payments_booking_idx").on(t.bookingId),
+    index("payments_collected_by_idx").on(t.collectedBy),
     uniqueIndex("payments_provider_ref_unique").on(t.provider, t.providerRef),
     check("payments_refund_le_amount", sql`${t.refundedMinor} between 0 and ${t.amountMinor}`),
   ],
+);
+
+/** Cash a staff member handed to the office, reducing what they hold for Xtreme. */
+export const cashHandovers = pgTable(
+  "cash_handovers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    staffId: uuid("staff_id")
+      .notNull()
+      .references(() => users.id),
+    amountMinor: integer("amount_minor").notNull(),
+    note: text("note"),
+    receivedBy: uuid("received_by").references(() => users.id, { onDelete: "set null" }),
+    receivedAt: ts("received_at").notNull().defaultNow(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("cash_handovers_staff_idx").on(t.staffId, t.receivedAt), check("cash_handovers_positive", sql`${t.amountMinor} > 0`)],
 );
 
 /** Webhook ids already handled, so a provider retry is processed once. */

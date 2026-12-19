@@ -300,6 +300,27 @@ export async function adminRoutes(app: FastifyInstance, c: Container) {
       .header("Content-Disposition", `attachment; filename="xtreme-staff-${new Date().toISOString().slice(0, 10)}.csv"`)
       .send("\ufeff" + csv);
   });
+  // Cash staff collected from customers and hold for Xtreme
+  r.get("/admin/cash", { schema: { tags, summary: "Cash each staff member holds for Xtreme" } }, async () => c.cash.balances());
+  r.get("/admin/staff/:id/cash", { schema: { tags, summary: "A staff member's cash account", params: uuidParam } }, async (req) => c.cash.account(req.params.id));
+  r.post(
+    "/admin/staff/:id/cash-handovers",
+    {
+      schema: {
+        tags,
+        summary: "Record cash a staff member handed to the office",
+        params: uuidParam,
+        body: z.object({ amountAed: z.number().positive().max(1_000_000), note: z.string().trim().max(300).nullish(), receivedAt: z.coerce.date().optional() }),
+      },
+    },
+    async (req) => c.cash.recordHandover(req.user.id, req.params.id, { amountMinor: Math.round(req.body.amountAed * 100), note: req.body.note, receivedAt: req.body.receivedAt }),
+  );
+  r.delete(
+    "/admin/cash-handovers/:id",
+    { schema: { tags, summary: "Remove a cash handover recorded by mistake", params: uuidParam } },
+    async (req) => c.cash.removeHandover(req.user.id, req.params.id),
+  );
+
   r.get(
     "/admin/staff/:id/track",
     { schema: { tags, summary: "A staff member's route over a time range", params: uuidParam, querystring: z.object({ from: isoDate, to: isoDate }) } },

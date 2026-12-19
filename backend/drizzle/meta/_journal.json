@@ -162,6 +162,13 @@
       "when": 1797517988162,
       "tag": "0022_tickets_penalties",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797662033774,
+      "tag": "0023_staff_cash",
+      "breakpoints": true
     }
   ]
 }

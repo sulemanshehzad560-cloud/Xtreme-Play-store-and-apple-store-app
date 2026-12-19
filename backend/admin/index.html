@@ -126,6 +126,11 @@
       </div>
       <div id="tab-map" class="tab-panel hidden"><div id="map"></div><aside id="map-list"></aside></div>
       <div id="tab-staff" class="tab-panel hidden">
+        <section class="panel section-gap" id="cash-panel">
+          <div class="panel-head"><div><h2>Cash with staff</h2><p class="muted">Cash customers paid to staff on the day. Each staff member holds it for Xtreme until they hand it to the office: record it here when they do.</p></div>
+            <div class="cash-total"><small class="muted">Total to collect</small><b id="cash-total">—</b></div></div>
+          <table class="table" id="cash-table"></table>
+        </section>
         <div class="toolbar">
           <input id="staff-search" placeholder="Search name, code, phone, team…" />
           <select id="staff-filter"><option value="active">Active staff</option><option value="all">Everyone</option><option value="inactive">Inactive</option></select>
