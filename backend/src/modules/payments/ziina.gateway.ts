@@ -1,6 +1,7 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { unauthorized } from "../../lib/errors.js";
 import type { HostedCardGateway, HostedCardOrder } from "./gateways.js";
+import { breaker } from "../../lib/resilience.js";
 
 type FetchLike = typeof fetch;
 
@@ -51,10 +52,16 @@ export class ZiinaGateway implements HostedCardGateway {
 
   private async call<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
     if (!this.configured) throw new Error("Ziina is not configured");
-    const res = await this.fetchFn(`${this.baseUrl}${path}`, {
-      method,
-      headers: { Authorization: `Bearer ${this.apiKey}`, "Content-Type": "application/json", Accept: "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
+    const res = await breaker("Ziina payments").run(async () => {
+      const r = await this.fetchFn(`${this.baseUrl}${path}`, {
+        method,
+        headers: { Authorization: `Bearer ${this.apiKey}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: AbortSignal.timeout(20_000),
+      });
+      // Only outages trip the breaker; a declined or invalid request is a normal answer.
+      if (r.status >= 500) throw new Error(`Ziina ${method} ${path} failed: ${r.status} ${(await r.text()).slice(0, 300)}`);
+      return r;
     });
     const text = await res.text();
     if (!res.ok) throw new Error(`Ziina ${method} ${path} failed: ${res.status} ${text.slice(0, 500)}`);

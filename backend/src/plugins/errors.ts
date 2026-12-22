@@ -1,6 +1,7 @@
 import type { FastifyError, FastifyInstance } from "fastify";
 import { hasZodFastifySchemaValidationErrors } from "fastify-type-provider-zod";
 import { AppError } from "../lib/errors.js";
+import { CircuitOpenError } from "../lib/resilience.js";
 
 /** Every error leaves the API in one shape: { error: { code, message, details? } }. */
 export function registerErrorHandler(app: FastifyInstance) {
@@ -11,6 +12,10 @@ export function registerErrorHandler(app: FastifyInstance) {
         if (retry) reply.header("Retry-After", String(retry));
       }
       return reply.status(err.statusCode).send({ error: { code: err.code, message: err.message, details: err.details } });
+    }
+    if ((err as unknown) instanceof CircuitOpenError) {
+      reply.header("Retry-After", "30");
+      return reply.status(503).send({ error: { code: "service_unavailable", message: `${(err as unknown as CircuitOpenError).service} is busy right now. Please try again in a minute.` } });
     }
     if (hasZodFastifySchemaValidationErrors(err)) {
       return reply.status(400).send({

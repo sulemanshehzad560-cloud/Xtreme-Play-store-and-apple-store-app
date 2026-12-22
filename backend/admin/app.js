@@ -775,6 +775,18 @@ async function loadTraffic() {
     <div class="svc"><b>Scanner probes blocked</b><small class="muted">.env, .git, WordPress, PHP…</small><span>${n(t.blocked.probes)}</span></div>
     <div class="svc"><b>Bots and crawlers blocked</b><span>${n(t.blocked.bots)}</span></div>
     <div class="svc"><b>Map tiles held back under load</b><span>${n(t.blocked.shed)}</span></div>
+    <h4 style="margin:14px 0 6px">Outside services</h4>
+    ${(t.circuitBreakers ?? []).length === 0 ? '<p class="muted">No outside service called yet since the server started.</p>' : ""}
+    ${(t.circuitBreakers ?? [])
+      .map((b) => {
+        const st = b.state === "closed" ? '<span class="state ok">Working</span>' : b.state === "open" ? '<span class="state bad">Paused 30 s · failing</span>' : '<span class="state no">Testing again</span>';
+        return `<div class="svc"><b>${esc(b.name)}</b><small class="muted">${n(b.calls)} calls · ${n(b.failures)} failed${b.rejected ? ` · ${n(b.rejected)} skipped while paused` : ""}${b.lastError && b.failures ? ` · last error: ${esc(b.lastError)}` : ""}</small>${st}</div>`;
+      })
+      .join("")}
+    ${t.backgroundQueue ? `<div class="svc"><b>Notifications waiting to send</b><small class="muted">${n(t.backgroundQueue.done)} sent · ${n(t.backgroundQueue.retried)} retried · ${n(t.backgroundQueue.failed)} gave up</small><span>${n(t.backgroundQueue.waiting + t.backgroundQueue.running)}</span></div>` : ""}
+    ${t.database ? `<div class="svc"><b>Database connections</b><small class="muted">in use · idle · requests waiting</small><span>${n(t.database.connections - t.database.idle)} · ${n(t.database.idle)} · ${n(t.database.waiting)}</span></div>` : ""}
+    ${t.cache ? `<div class="svc"><b>Price list &amp; ratings cache</b><small class="muted">answers served from memory vs. database</small><span>${n(t.cache.hits)} · ${n(t.cache.misses)}</span></div>` : ""}
+    <div class="svc"><b>Rate limits shared across servers</b><small class="muted">needs Redis (REDIS_URL) when running more than one server</small>${t.sharedRateLimits ? '<span class="state ok">Yes</span>' : '<span class="state no">Single server</span>'}</div>
     <p class="muted">Counted since the server started ${when(t.since)}. It counts as overloaded when responses are delayed more than ${n(t.load.overloadLagMs)} ms (server setting LOAD_SHED_LAG_MS).</p>`;
 }
 $("#refresh-traffic").addEventListener("click", () => loadTraffic().catch((err) => toast(err.message)));

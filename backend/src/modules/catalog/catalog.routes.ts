@@ -10,6 +10,7 @@ import { badRequest } from "../../lib/errors.js";
 import { lat, lng } from "../../lib/schemas.js";
 import { PROPERTY_SIZES, SERVICES, SIZE_LABELS, pricingKind, propertyTypesFor, quote, startingFrom } from "./catalog.js";
 import { pricing } from "./pricing.js";
+import { catalogCache } from "./cache.js";
 
 const tags = ["catalog"];
 
@@ -42,7 +43,7 @@ export async function catalogRoutes(app: FastifyInstance, c: Container) {
     // Short cache: prices edited in the dashboard reach the app within a minute.
     reply.header("Cache-Control", "public, max-age=60");
     // Real ratings from completed-job reviews; services without reviews show as new.
-    const stats = await c.db
+    const stats = (await catalogCache.get("ratings", () => c.db
       .select({
         serviceKey: bookings.serviceKey,
         avg: sql<number>`round(avg(${reviews.rating})::numeric, 1)::float`,
@@ -50,7 +51,7 @@ export async function catalogRoutes(app: FastifyInstance, c: Container) {
       })
       .from(reviews)
       .innerJoin(bookings, eq(bookings.id, reviews.bookingId))
-      .groupBy(bookings.serviceKey);
+      .groupBy(bookings.serviceKey))) as { serviceKey: string; avg: number; count: number }[];
     const byKey = new Map(stats.map((r) => [r.serviceKey, r]));
     return {
       currency: COMPANY.currency,
@@ -85,11 +86,13 @@ export async function catalogRoutes(app: FastifyInstance, c: Container) {
   // Social proof for the home screen: real ratings and completed jobs.
   r.get("/catalog/stats", { schema: { tags, summary: "Average rating, review count and completed cleans" } }, async (_req, reply) => {
     reply.header("Cache-Control", "public, max-age=300");
-    const [rv] = await c.db
-      .select({ avg: sql<number | null>`round(avg(${reviews.rating})::numeric, 1)::float`, count: sql<number>`count(*)::int` })
-      .from(reviews);
-    const [done] = await c.db.select({ count: sql<number>`count(*)::int` }).from(bookings).where(eq(bookings.status, "completed"));
-    return { rating: rv?.avg ?? null, reviewCount: rv?.count ?? 0, completedJobs: done?.count ?? 0 };
+    return catalogCache.get("stats", async () => {
+      const [rv] = await c.db
+        .select({ avg: sql<number | null>`round(avg(${reviews.rating})::numeric, 1)::float`, count: sql<number>`count(*)::int` })
+        .from(reviews);
+      const [done] = await c.db.select({ count: sql<number>`count(*)::int` }).from(bookings).where(eq(bookings.status, "completed"));
+      return { rating: rv?.avg ?? null, reviewCount: rv?.count ?? 0, completedJobs: done?.count ?? 0 };
+    });
   });
 
   r.get(

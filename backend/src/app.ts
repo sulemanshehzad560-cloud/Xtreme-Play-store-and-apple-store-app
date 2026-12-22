@@ -4,6 +4,7 @@ import Fastify, { LogController, type FastifyInstance } from "fastify";
 import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
 import rateLimit from "@fastify/rate-limit";
+import { Redis } from "ioredis";
 import swagger from "@fastify/swagger";
 import swaggerUi from "@fastify/swagger-ui";
 import fastifyStatic from "@fastify/static";
@@ -132,7 +133,18 @@ export async function buildApp(env: Env, overrides: ContainerOverrides = {}): Pr
   });
 
   await app.register(cors, { origin: env.CORS_ORIGINS.length ? env.CORS_ORIGINS : env.NODE_ENV !== "production" });
-  await app.register(rateLimit, { global: true, max: 300, timeWindow: "1 minute", allowList: () => env.NODE_ENV === "test" });
+  // With Redis configured, request counts are shared by every server behind the load balancer, so the limits
+  // hold however many servers run. If Redis is unreachable the limiter lets requests through rather than failing them.
+  const limiterRedis = env.REDIS_URL ? new Redis(env.REDIS_URL, { connectTimeout: 2_000, maxRetriesPerRequest: 1, enableOfflineQueue: false }) : undefined;
+  limiterRedis?.on("error", (err) => app.log.warn({ err: err.message }, "rate-limit store unavailable"));
+  if (limiterRedis) app.addHook("onClose", async () => void limiterRedis.disconnect());
+  await app.register(rateLimit, {
+    global: true,
+    max: 300,
+    timeWindow: "1 minute",
+    allowList: () => env.NODE_ENV === "test",
+    ...(limiterRedis ? { redis: limiterRedis, nameSpace: "xtreme-rl:", skipOnError: true } : {}),
+  });
 
   await app.register(swagger, {
     openapi: {

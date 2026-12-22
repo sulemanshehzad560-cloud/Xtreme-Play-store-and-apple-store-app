@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { Env } from "../../config/env.js";
+import { breaker } from "../../lib/resilience.js";
 
 // Tiles are served only around the UAE, so this cannot be used as an open map proxy.
 const BOUNDS = { north: 26.5, south: 22.5, west: 51, east: 56.5 };
@@ -25,7 +26,16 @@ export function tileAllowed(z: number, x: number, y: number) {
 }
 
 async function fetchTile(env: Env, key: string, url: string): Promise<Tile | null> {
-  const res = await fetch(url, { headers: { "User-Agent": USER_AGENT, Referer: env.PUBLIC_URL }, signal: AbortSignal.timeout(10_000) });
+  let res: Response;
+  try {
+    res = await breaker("Map tiles").run(async () => {
+      const r = await fetch(url, { headers: { "User-Agent": USER_AGENT, Referer: env.PUBLIC_URL }, signal: AbortSignal.timeout(10_000) });
+      if (r.status >= 500) throw new Error(`tile provider returned ${r.status}`);
+      return r;
+    });
+  } catch {
+    return null; // provider down: cached tiles still work, new ones fail fast
+  }
   if (!res.ok) return null;
   const tile = { body: Buffer.from(await res.arrayBuffer()), type: res.headers.get("content-type") ?? "image/png" };
   cache.set(key, tile);

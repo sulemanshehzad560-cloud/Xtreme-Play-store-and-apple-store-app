@@ -45,6 +45,7 @@ export class TwilioCallBridge implements CallBridge {
 
   async connect(caller: string, twiml: string) {
     const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${this.accountSid}/Calls.json`, {
+      signal: AbortSignal.timeout(15_000),
       method: "POST",
       headers: {
         Authorization: `Basic ${Buffer.from(`${this.accountSid}:${this.authToken}`).toString("base64")}`,

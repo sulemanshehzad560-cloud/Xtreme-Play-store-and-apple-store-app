@@ -35,16 +35,41 @@ export async function runMaintenance(c: Container, log: FastifyBaseLogger) {
   log.info({ prunedPings: pings.length, recheckedPayments: stuck.length }, "maintenance done");
 }
 
+/** Lock ids for scheduled work (any fixed numbers, one per job). */
+const LOCKS = { maintenance: 7_401_001, offers: 7_401_002, lateness: 7_401_003 } as const;
+
+/**
+ * Runs `fn` only if no other server is running the same job right now (Postgres advisory lock).
+ * With several API servers behind the load balancer, each scheduled job still runs once, so
+ * nobody gets the same offer or late-start alert twice.
+ */
+export async function runOnce(c: Pick<Container, "pool">, lock: number, fn: () => Promise<unknown>): Promise<boolean> {
+  const client = await c.pool.connect();
+  try {
+    const { rows } = await client.query<{ ok: boolean }>("select pg_try_advisory_lock($1) as ok", [lock]);
+    if (!rows[0]?.ok) return false;
+    try {
+      await fn();
+    } finally {
+      await client.query("select pg_advisory_unlock($1)", [lock]);
+    }
+    return true;
+  } finally {
+    client.release();
+  }
+}
+
 export function scheduleMaintenance(c: Container, log: FastifyBaseLogger): () => void {
-  const run = () => runMaintenance(c, log).catch((err) => log.error({ err }, "maintenance failed"));
-  const timer = setInterval(run, 3_600_000);
-  timer.unref();
+  const every = (ms: number, lock: number, what: string, fn: () => Promise<unknown>) => {
+    const t = setInterval(() => void runOnce(c, lock, fn).catch((err) => log.error({ err }, `${what} failed`)), ms);
+    t.unref();
+    return t;
+  };
+  const timer = every(3_600_000, LOCKS.maintenance, "maintenance", () => runMaintenance(c, log));
   // Scheduled seasonal offers are announced within a few minutes of going live.
-  const offers = setInterval(() => void c.promotions.announceDue().catch((err) => log.error({ err }, "offer announcement failed")), 5 * 60_000);
-  offers.unref();
+  const offers = every(5 * 60_000, LOCKS.offers, "offer announcement", () => c.promotions.announceDue());
   // Jobs past their start window: the office and the team are told within a minute.
-  const late = setInterval(() => void c.punctuality.alertOverdue().catch((err) => log.error({ err }, "start-window check failed")), 60_000);
-  late.unref();
+  const late = every(60_000, LOCKS.lateness, "start-window check", () => c.punctuality.alertOverdue());
   return () => {
     clearInterval(timer);
     clearInterval(offers);

@@ -28,6 +28,7 @@ export class TwilioSms implements SmsSender {
     if (this.from.messagingServiceSid) form.set("MessagingServiceSid", this.from.messagingServiceSid);
     else if (this.from.from) form.set("From", this.from.from);
     const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${this.accountSid}/Messages.json`, {
+      signal: AbortSignal.timeout(15_000),
       method: "POST",
       headers: {
         Authorization: `Basic ${Buffer.from(`${this.accountSid}:${this.authToken}`).toString("base64")}`,

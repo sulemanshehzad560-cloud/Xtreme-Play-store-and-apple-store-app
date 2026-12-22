@@ -1,4 +1,6 @@
 import type { FastifyInstance } from "fastify";
+import { breakerStats } from "../../lib/resilience.js";
+import { catalogCache } from "../catalog/cache.js";
 import { generatePassword } from "../../lib/password.js";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { and, count, eq, gte, isNull, lt, sql } from "drizzle-orm";
@@ -552,6 +554,12 @@ export async function adminRoutes(app: FastifyInstance, c: Container) {
     ...app.traffic.stats(),
     realtimeConnections: c.hub.connections(),
     memoryMb: Math.round(process.memoryUsage().rss / 1048576),
+    // Outside services: "open" means calls are paused for 30 s after repeated failures.
+    circuitBreakers: breakerStats(),
+    backgroundQueue: c.notifications.queue.stats(),
+    cache: catalogCache.stats(),
+    database: { connections: c.pool.totalCount, idle: c.pool.idleCount, waiting: c.pool.waitingCount },
+    sharedRateLimits: Boolean(c.env.REDIS_URL),
   }));
   r.get(
     "/admin/audit",

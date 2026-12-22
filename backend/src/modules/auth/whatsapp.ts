@@ -1,3 +1,5 @@
+import { breaker } from "../../lib/resilience.js";
+
 /**
  * Sends sign-in codes as a WhatsApp "authentication" template message through Meta's
  * WhatsApp Cloud API. The template (default name "login_code") must be an approved
@@ -24,8 +26,10 @@ export class WhatsAppOtp implements CodeSender {
 
   async sendCode(to: string, code: string, locale?: string) {
     const lang = locale === "ar" && this.config.languages.ar ? this.config.languages.ar : this.config.languages.en;
-    const res = await this.http(`https://graph.facebook.com/${this.config.apiVersion}/${this.config.phoneNumberId}/messages`, {
+    const res = await breaker("WhatsApp").run(async () => {
+      const r = await this.http(`https://graph.facebook.com/${this.config.apiVersion}/${this.config.phoneNumberId}/messages`, {
       method: "POST",
+      signal: AbortSignal.timeout(15_000),
       headers: { Authorization: `Bearer ${this.config.token}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         messaging_product: "whatsapp",
@@ -42,6 +46,9 @@ export class WhatsAppOtp implements CodeSender {
           ],
         },
       }),
+      });
+      if (r.status >= 500) throw new Error(`WhatsApp send failed: ${r.status}`);
+      return r;
     });
     if (!res.ok) throw new Error(`WhatsApp send failed: ${res.status} ${(await res.text()).slice(0, 300)}`);
   }

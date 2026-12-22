@@ -14,11 +14,19 @@ const stopMaintenance = scheduleMaintenance(app.container, app.log);
 
 await app.listen({ port: env.PORT, host: env.HOST });
 
+// Failover-friendly shutdown: Render sends SIGTERM when it replaces this server. Stop taking work, let queued
+// notifications finish, close connections, and never hang longer than 15 s.
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, async () => {
     app.log.info({ signal }, "shutting down");
+    setTimeout(() => process.exit(1), 15_000).unref();
     stopMaintenance();
+    await app.container.notifications.queue.drain(8_000);
     await app.close();
+    await app.container.pool.end().catch(() => undefined);
     process.exit(0);
   });
 }
+
+// A stray rejected promise is logged, not allowed to take the whole server down.
+process.on("unhandledRejection", (err) => app.log.error({ err }, "unhandled promise rejection"));

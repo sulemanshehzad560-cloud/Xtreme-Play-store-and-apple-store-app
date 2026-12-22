@@ -1,4 +1,5 @@
 import { and, desc, eq, inArray, isNull, lt, notInArray, sql } from "drizzle-orm";
+import { catalogCache } from "../catalog/cache.js";
 import type { Database } from "../../db/client.js";
 import {
   addresses,
@@ -299,6 +300,7 @@ export class BookingService {
       .onConflictDoNothing()
       .returning();
     if (inserted.length === 0) throw conflict("already_reviewed", "You have already rated this booking");
+    catalogCache.clear(); // new rating shows in the app straight away
     if (input.rating <= 3) {
       void this.notifications.notifyAdmins({
         title: `${input.rating}★ review on ${booking.reference}`,

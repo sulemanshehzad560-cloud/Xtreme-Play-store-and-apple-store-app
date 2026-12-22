@@ -21,6 +21,7 @@ import { VoiceService } from "./modules/calls/voice.service.js";
 import { InAppCallService } from "./modules/calls/in-app-call.service.js";
 import { createMediaRooms, type MediaRooms } from "./modules/calls/livekit.js";
 import { NotificationService } from "./modules/notifications/notification.service.js";
+import { JobQueue } from "./lib/resilience.js";
 import { ExpoPush, NoopPush, type PushSender } from "./modules/notifications/push.js";
 import type { HostedCardGateway } from "./modules/payments/gateways.js";
 import { configureSealing } from "./lib/sealed.js";
@@ -92,7 +93,7 @@ export interface ContainerOverrides {
 
 export function createContainer(env: Env, log: FastifyBaseLogger, overrides: ContainerOverrides = {}): Container {
   configureSealing(env.DATA_ENCRYPTION_KEY);
-  const { db, pool } = createDb(env.DATABASE_URL, env.DATABASE_POOL_MAX);
+  const { db, pool } = createDb(env.DATABASE_URL, env.DATABASE_POOL_MAX, { statementTimeoutMs: 30_000 });
   const hub = new RealtimeHub();
   const sms = overrides.sms ?? createSmsSender(env, log);
   const push = overrides.push ?? (env.PUSH_ENABLED ? new ExpoPush(env.EXPO_ACCESS_TOKEN, log) : new NoopPush());
@@ -126,7 +127,13 @@ export function createContainer(env: Env, log: FastifyBaseLogger, overrides: Con
     resendCooldownSeconds: env.OTP_RESEND_COOLDOWN_SECONDS,
   }, whatsapp, log);
   const auth = new AuthService(db, tokens, otp, verifiers);
-  const notifications = new NotificationService(db, push, hub, log);
+  const pushQueue = new JobQueue({
+    inline: env.NODE_ENV === "test",
+    concurrency: 4,
+    retries: 3,
+    onError: (err, name) => log.warn({ err, job: name }, "background job gave up after retries"),
+  });
+  const notifications = new NotificationService(db, push, hub, log, pushQueue);
   const bookings = new BookingService(db, notifications, hub, {
     ...DEFAULT_RULES,
     etaSpeedKmh: env.ETA_AVERAGE_SPEED_KMH,

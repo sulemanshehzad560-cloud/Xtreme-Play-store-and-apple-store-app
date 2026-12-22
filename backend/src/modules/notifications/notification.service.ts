@@ -4,6 +4,7 @@ import type { Database } from "../../db/client.js";
 import { notifications, pushTokens, users } from "../../db/schema.js";
 import { rooms, type RealtimeHub } from "../tracking/realtime.js";
 import type { PushSender } from "./push.js";
+import { JobQueue } from "../../lib/resilience.js";
 
 export interface NotificationInput {
   title: string;
@@ -17,6 +18,8 @@ export class NotificationService {
     private readonly push: PushSender,
     private readonly hub: RealtimeHub,
     private readonly log: FastifyBaseLogger,
+    /** Push delivery waits in line here so the request that triggered it answers straight away. */
+    readonly queue: JobQueue = new JobQueue({ inline: true }),
   ) {}
 
   /**
@@ -37,11 +40,16 @@ export class NotificationService {
       const pushIds = opts.pushTo ? ids.filter((id) => opts.pushTo!.includes(id)) : ids;
       if (pushIds.length === 0) return;
       const tokens = await this.db.select().from(pushTokens).where(inArray(pushTokens.userId, pushIds));
-      if (tokens.length === 0) return;
-      const { invalidTokens } = await this.push.send(
-        tokens.map((t) => ({ to: t.token, title: input.title, body: input.body, data: input.data })),
-      );
-      if (invalidTokens.length) await this.db.delete(pushTokens).where(inArray(pushTokens.token, invalidTokens));
+      // One queued job per 100 devices, so a retry never re-sends a batch that already went out.
+      for (let i = 0; i < tokens.length; i += 100) {
+        const batch = tokens.slice(i, i + 100);
+        await this.queue.add("push", async () => {
+          const { invalidTokens } = await this.push.send(
+            batch.map((t) => ({ to: t.token, title: input.title, body: input.body, data: input.data })),
+          );
+          if (invalidTokens.length) await this.db.delete(pushTokens).where(inArray(pushTokens.token, invalidTokens));
+        });
+      }
     } catch (err) {
       this.log.error({ err }, "notification delivery failed");
     }

@@ -1,4 +1,5 @@
 import type { FastifyBaseLogger } from "fastify";
+import { breaker } from "../../lib/resilience.js";
 
 export interface PushMessage {
   to: string;
@@ -35,17 +36,23 @@ export class ExpoPush implements PushSender {
     const invalidTokens: string[] = [];
     for (let i = 0; i < messages.length; i += 100) {
       const chunk = messages.slice(i, i + 100).map((m) => ({ ...m, sound: "default", priority: "high", channelId: "bookings" }));
-      const res = await fetch("https://exp.host/--/api/v2/push/send", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-          ...(this.accessToken ? { Authorization: `Bearer ${this.accessToken}` } : {}),
-        },
-        body: JSON.stringify(chunk),
+      // Circuit breaker: if Expo keeps failing, stop calling it for 30 s instead of queueing up timeouts.
+      const res = await breaker("Expo push").run(async () => {
+        const r = await fetch("https://exp.host/--/api/v2/push/send", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+            ...(this.accessToken ? { Authorization: `Bearer ${this.accessToken}` } : {}),
+          },
+          body: JSON.stringify(chunk),
+          signal: AbortSignal.timeout(10_000),
+        });
+        if (r.status >= 500 || r.status === 429) throw new Error(`Expo push returned ${r.status}`);
+        return r;
       });
       if (!res.ok) {
-        this.log.warn({ status: res.status }, "Expo push request failed");
+        this.log.warn({ status: res.status }, "Expo push request rejected");
         continue;
       }
       const body = (await res.json()) as { data?: { status: string; details?: { error?: string } }[] };
