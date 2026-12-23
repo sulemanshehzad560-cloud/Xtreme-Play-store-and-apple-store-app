@@ -12,7 +12,9 @@ export function createDb(url: string, max = 10, opts: { statementTimeoutMs?: num
     connectionTimeoutMillis: 10_000,
     idleTimeoutMillis: 30_000,
     keepAlive: true,
-    ...(opts.statementTimeoutMs ? { options: `-c statement_timeout=${opts.statementTimeoutMs}` } : {}),
+    // Enforced by the driver, not sent to the server: poolers such as Neon's reject startup options
+    // like statement_timeout ("unsupported startup parameter"), which would fail every query.
+    ...(opts.statementTimeoutMs ? { query_timeout: opts.statementTimeoutMs } : {}),
   });
   // An idle connection dropped by the server (restart, failover) emits here; without a listener Node would crash.
   pool.on("error", (err) => console.error("database connection lost (pool will reconnect):", err.message));
