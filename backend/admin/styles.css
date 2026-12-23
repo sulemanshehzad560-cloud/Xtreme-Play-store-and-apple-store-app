@@ -455,3 +455,57 @@ body:has(#app.hidden) .bottom-bar, body:has(#app.hidden) .scrim { display: none 
 .cash-summary b { font-size: 18px; color: var(--navy); }
 .cash-summary .owed-box { background: #fde9e9; }
 .cash-summary .owed-box b { color: var(--danger); }
+
+/* ------------------------------------------------------------------ polish: one calm navy + gold system */
+.ico { display: block; flex: none; }
+.tab span { background: rgba(255,255,255,.06); color: #c9cfdb; }
+.tab:hover span { color: #fff; }
+.tab.active { box-shadow: inset 2px 0 0 var(--gold-bright); }
+.icon-btn .ico { width: 19px; height: 19px; }
+.search span { display: grid; place-items: center; }
+
+/* Quick actions: one style, gold icon chips instead of six colours */
+.qa, .qa-1, .qa-2, .qa-3, .qa-4, .qa-5, .qa-6 { background: var(--surface); color: var(--navy); border: 1px solid var(--border); box-shadow: var(--shadow-sm); justify-content: flex-start; padding: 10px 12px; }
+.qa span { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; background: var(--gold-soft); color: var(--gold); border: 1px solid var(--gold-line); }
+.qa:hover { transform: translateY(-1px); filter: none; border-color: var(--gold-line); box-shadow: var(--shadow); }
+.qa:hover span { background: linear-gradient(135deg, #ecd08a, #c79a33); color: var(--navy); border-color: transparent; }
+.qa-1 { background: var(--navy); color: #fff; border-color: var(--navy); }
+.qa-1 span { background: rgba(255,255,255,.1); color: var(--gold-bright); border-color: rgba(255,255,255,.15); }
+.qa-1:hover { background: var(--navy-3); border-color: var(--navy-3); }
+
+/* KPI cards: icon chip, bigger figure, no side bar */
+.kpi { padding: 16px 16px 14px; display: grid; gap: 2px; align-content: start; }
+.kpi::before { left: 0; right: 0; top: 0; bottom: auto; width: auto; height: 3px; opacity: .9; }
+.kpi-ico { position: static; margin-bottom: 8px; width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; background: var(--gold-soft); color: var(--gold); border: 1px solid var(--gold-line); font-style: normal; }
+.kpi b { font-size: 24px; line-height: 1.15; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.kpi span { line-height: 1.35; padding-right: 4px; }
+.kpi.alert .kpi-ico { background: var(--warn-soft); color: var(--warn); border-color: #f3d6a4; }
+
+/* Dispatch board: white column heads with a coloured status dot */
+.col { background: #faf9f6; }
+.col h3, .col.c0 h3, .col.c1 h3, .col.c2 h3, .col.c3 h3, .col.c4 h3, .col.c5 h3 { background: transparent; color: var(--navy); border-bottom: 1px solid var(--border); border-radius: 17px 17px 0 0; padding: 13px 12px 11px; justify-content: flex-start; font-size: 13px; }
+.col h3::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
+.col.c0 h3::before { background: #8a7a5c; } .col.c1 h3::before { background: #d0892a; } .col.c2 h3::before { background: #2b6de0; }
+.col.c3 h3::before { background: var(--navy); } .col.c4 h3::before { background: var(--gold-mid); } .col.c5 h3::before { background: var(--ok); }
+.col h3 em, .col.c4 h3 em { margin-left: auto; background: #ece8df; color: var(--navy); }
+
+/* Tables: light header row */
+.table th { background: var(--alt); color: var(--muted); border-bottom: 1px solid var(--border); font-size: 11px; letter-spacing: .7px; }
+.table tr:nth-child(even) td { background: #fff; }
+.table tr:hover td { background: #fcfaf5; }
+.pill { letter-spacing: .1px; }
+
+/* Panel headers: slimmer navy bar */
+.panel-head { padding: 13px 20px; }
+.panel-head h2 { font-size: 15.5px; letter-spacing: -.1px; }
+
+/* Phones: one consistent bottom bar */
+@media (max-width: 900px) {
+  .bottom-bar { background: rgba(10,20,40,.97); border-top-color: var(--navy-line); }
+  .bottom-bar button, .bb-1, .bb-2, .bb-3, .bb-4, .bb-5 { background: transparent; color: #aeb6c6 !important; }
+  .bottom-bar button.active { outline: 0; color: var(--gold-bright) !important; background: rgba(227,193,105,.12); }
+  .bottom-bar span { display: grid; place-items: center; }
+  .kpi { padding: 12px 12px 10px; }
+  .kpi-ico { display: none; }
+  .kpi b { font-size: 19px; }
+}

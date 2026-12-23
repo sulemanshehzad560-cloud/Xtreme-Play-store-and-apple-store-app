@@ -144,7 +144,8 @@ export class AdminService {
         dateOfBirth: users.dateOfBirth,
         createdAt: users.createdAt,
         blockedAt: users.blockedAt,
-        bookings: sql<number>`(select count(*)::int from ${bookings} where ${bookings.customerId} = ${users.id})`,
+        // Spelled out in full: inside a subquery Drizzle prints bare column names, which would compare bookings.id.
+        bookings: sql<number>`(select count(*)::int from bookings b where b.customer_id = "users"."id")`,
       })
       .from(users)
       .where(

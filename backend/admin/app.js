@@ -2,11 +2,17 @@
 // Plain ES modules, no build step. Every action goes through the admin API, which
 // enforces the admin role on the server.
 
+import { applyIcons, icon } from "./icons.js";
+
 const $ = (sel) => document.querySelector(sel);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const aed = (n) => (n == null ? "To quote" : `AED ${Number(n).toLocaleString("en-US")}`);
 const when = (iso) =>
   new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Dubai" }).format(new Date(iso));
+const PAY_STATUS = { captured: "Paid", pending: "Pending", failed: "Failed", cancelled: "Cancelled", refunded: "Refunded", partially_refunded: "Part refunded", authorized: "Authorised", requires_action: "Needs action", unpaid: "Unpaid", paid: "Paid", deposit_paid: "Deposit paid" };
+const PAY_METHOD = { card: "Card", cash: "Cash", apple_pay: "Apple Pay", google_pay: "Google Pay", wallet: "Wallet", bank_transfer: "Bank transfer" };
+const payStatus = (s) => PAY_STATUS[s] ?? String(s ?? "").replace(/_/g, " ");
+const payMethod = (m) => PAY_METHOD[m] ?? String(m ?? "").replace(/_/g, " ");
 const LABEL = { requested: "Requested", confirmed: "Confirmed", assigned: "Assigned", en_route: "On the way", arrived: "Arrived", in_progress: "In progress", completed: "Completed", cancelled: "Cancelled" };
 const STAFF_LABEL = { off_duty: "Off duty", available: "Available", en_route: "On the way", on_job: "On a job", on_break: "On break" };
 const STAFF_COLOR = { available: "#1E9E5A", en_route: "#B98F35", on_job: "#2F6FDE", on_break: "#C77C02", off_duty: "#8A8172" };
@@ -264,20 +270,22 @@ function renderKpis() {
   if (!d) return;
   const today = Object.values(d.today).reduce((a, b) => a + b, 0);
   $("#kpis").innerHTML = [
-    [`${d.awaitingConfirmation}`, "Survey jobs to confirm", d.awaitingConfirmation > 0],
-    [`${d.awaitingPayment ?? 0}`, "Awaiting customer payment"],
-    [`${today}`, "Jobs scheduled today"],
-    [`${(d.today.en_route ?? 0) + (d.today.arrived ?? 0) + (d.today.in_progress ?? 0)}`, "Jobs live now"],
-    [`${d.staff.available} / ${d.staff.onDuty}`, "Teams available / on duty"],
-    [aed(d.collectedTodayAed), "Collected today"],
+    [`${d.awaitingConfirmation}`, "Survey jobs to confirm", d.awaitingConfirmation > 0, "survey"],
+    [`${d.awaitingPayment ?? 0}`, "Awaiting customer payment", false, "clock"],
+    [`${today}`, "Jobs scheduled today", false, "calendar"],
+    [`${(d.today.en_route ?? 0) + (d.today.arrived ?? 0) + (d.today.in_progress ?? 0)}`, "Jobs live now", false, "live"],
+    [`${d.staff.available} / ${d.staff.onDuty}`, "Teams available / on duty", false, "staff"],
+    [aed(d.collectedTodayAed), "Collected today", false, "wallet"],
     ...(state.calls
       ? [[
           `${state.calls.inApp.minutes} min`,
           `In-app calls, 30 days (${state.calls.inApp.answered} of ${state.calls.inApp.calls} answered, free)`,
+          false,
+          "calls",
         ]]
       : []),
   ]
-    .map(([v, l, alert]) => `<div class="kpi ${alert ? "alert" : ""}"><b>${esc(v)}</b><span>${esc(l)}</span></div>`)
+    .map(([v, l, alert, ic]) => `<div class="kpi ${alert ? "alert" : ""}"><i class="kpi-ico">${icon(ic, 17)}</i><b>${esc(v)}</b><span>${esc(l)}</span></div>`)
     .join("");
 }
 
@@ -340,7 +348,7 @@ function card(b) {
     ${b.discountAed ? `<div class="meta">🏷️ Discount ${aed(b.discountAed)}${b.promoCode ? ` · code ${esc(b.promoCode)}` : ""}</div>` : ""}
     ${b.awaitingPayment ? `<div class="meta warn">⏳ Waiting for the customer to pay. It is confirmed automatically once paid.</div>` : ""}
     ${startWindowNote(b)}
-    <div class="row"><span class="pill ${b.paymentStatus}">${esc(b.paymentStatus.replace("_", " "))} · ${esc(b.paymentMethod.replace("_", " "))}</span></div>
+    <div class="row"><span class="pill ${b.paymentStatus}">${esc(payStatus(b.paymentStatus))} · ${esc(payMethod(b.paymentMethod))}</span></div>
     ${b.paymentStatus === "deposit_paid" ? `<div class="meta warn">💵 Deposit paid online · team collects ${aed(b.cashDueAed)} in cash on the day</div>` : ""}
     ${team ? `<div class="meta">🧑‍🔧 ${team}</div>` : ""}
     ${b.notes ? `<div class="meta">📝 ${esc(b.notes)}</div>` : ""}
@@ -877,8 +885,8 @@ $("#refresh-system").addEventListener("click", () => loadAdminTab().catch((err) 
 function renderPayments() {
   $("#payments-table").innerHTML = `<tr><th>When</th><th>Booking</th><th>Method</th><th>Amount</th><th>Refunded</th><th>Status</th><th></th></tr>${state.payments
     .map(
-      (p) => `<tr><td>${when(p.createdAt)}</td><td>${esc(p.bookingReference)}</td><td>${esc(p.method)}${p.kind === "deposit" ? " · deposit (cash booking)" : ""}${p.instalments ? ` · ${p.instalments}x` : ""}</td>
-      <td>${aed(p.amountAed)}</td><td>${p.refundedAed ? aed(p.refundedAed) : "—"}</td><td><span class="pill ${p.status}">${esc(p.status.replace("_", " "))}</span></td>
+      (p) => `<tr><td>${when(p.createdAt)}</td><td>${esc(p.bookingReference)}</td><td>${esc(payMethod(p.method))}${p.kind === "deposit" ? " · deposit (cash booking)" : ""}${p.instalments ? ` · ${p.instalments}x` : ""}</td>
+      <td>${aed(p.amountAed)}</td><td>${p.refundedAed ? aed(p.refundedAed) : "—"}</td><td><span class="pill ${p.status}">${esc(payStatus(p.status))}</span></td>
       <td class="actions-cell">${UNPAID_ATTEMPT.includes(p.status) && !p.refundedAed ? `<button class="btn outline small" data-del-payment="${p.id}">Delete</button>` : ""}</td></tr>`,
     )
     .join("") || '<tr><td colspan="7" class="muted">No payments yet. Card payments, deposits and collected cash appear here.</td></tr>'}`;
@@ -1613,14 +1621,14 @@ async function loadSupplierView() {
   ]);
   $("#page-title").textContent = o.supplier.name;
   $("#sup-kpis").innerHTML = [
-    [o.jobs.completed, "Jobs completed"],
-    [`${o.jobs.hoursWorked} h`, "Hours worked"],
-    [o.jobs.averageRating == null ? "—" : `${o.jobs.averageRating.toFixed(1)} ★`, `Average rating (${o.jobs.ratings} reviews)`],
-    [o.jobs.inProgress, "Jobs live now"],
-    [o.jobs.upcoming, "Upcoming jobs"],
-    [`${o.staff.active}`, `Active staff (${(o.staff.byStatus.available ?? 0) + (o.staff.byStatus.en_route ?? 0) + (o.staff.byStatus.on_job ?? 0)} on duty)`],
+    [o.jobs.completed, "Jobs completed", "check"],
+    [`${o.jobs.hoursWorked} h`, "Hours worked", "hours"],
+    [o.jobs.averageRating == null ? "—" : `${o.jobs.averageRating.toFixed(1)} ★`, `Average rating (${o.jobs.ratings} reviews)`, "star"],
+    [o.jobs.inProgress, "Jobs live now", "live"],
+    [o.jobs.upcoming, "Upcoming jobs", "calendar"],
+    [`${o.staff.active}`, `Active staff (${(o.staff.byStatus.available ?? 0) + (o.staff.byStatus.en_route ?? 0) + (o.staff.byStatus.on_job ?? 0)} on duty)`, "staff"],
   ]
-    .map(([v, l]) => `<div class="kpi"><b>${esc(v)}</b><span>${esc(l)}</span></div>`)
+    .map(([v, l, ic]) => `<div class="kpi"><i class="kpi-ico">${icon(ic, 17)}</i><b>${esc(v)}</b><span>${esc(l)}</span></div>`)
     .join("");
   $("#sup-staff").innerHTML = staff.length
     ? `<tr><th>Name</th><th>Status</th><th>Jobs completed</th><th>Hours</th><th>Rating</th><th>Last job</th></tr>${staff
@@ -2291,5 +2299,6 @@ async function start() {
   setInterval(() => loadAll().catch(() => {}), 60_000);
 }
 
+applyIcons();
 if (session) start();
 else $("#login").classList.remove("hidden");

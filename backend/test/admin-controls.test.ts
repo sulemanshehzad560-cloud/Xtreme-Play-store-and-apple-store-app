@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createTestApp, nextPhone, resetDb, signInAs, signInPhone, type TestContext } from "./helpers.js";
+import { book, createTestApp, nextPhone, resetDb, signInAs, signInPhone, type TestContext } from "./helpers.js";
 
 let t: TestContext;
 beforeAll(async () => {
@@ -126,6 +126,10 @@ describe("company settings and system status", () => {
     const found = (await req("GET", "/v1/admin/customers?q=layla", admin.auth)).json();
     expect(found).toHaveLength(1);
     expect(found[0]).toMatchObject({ id: c1.user.id, bookings: 0 });
+    await book(t, c1.auth);
+    await book(t, c1.auth);
+    const again = (await req("GET", "/v1/admin/customers?q=layla", admin.auth)).json();
+    expect(again[0]).toMatchObject({ id: c1.user.id, bookings: 2 });
   });
 });
 
