@@ -117,6 +117,27 @@ function syncVault() {
   v.classList.toggle("open", otpValue().length === 6);
 }
 document.querySelector("#otp")?.addEventListener("input", syncVault);
+
+// WhatsApp codes can't be autofilled like SMS. "Paste code" reads the code copied with WhatsApp's
+// "Copy code" button; once the browser has allowed it, coming back to the tab fills it in by itself.
+let pastedCode = "";
+async function pasteFromClipboard(manual) {
+  if ($("#code-form").classList.contains("hidden") || !navigator.clipboard?.readText) return;
+  try {
+    const m = /(?:^|\D)(\d{6})(?!\d)/.exec(await navigator.clipboard.readText());
+    if (!m || (!manual && m[1] === pastedCode)) return manual && toast("No 6-digit code copied yet. Tap \"Copy code\" in WhatsApp first.");
+    pastedCode = m[1];
+    setOtp(m[1]);
+  } catch {
+    if (manual) toast("Allow pasting in your browser, or type the code.");
+  }
+}
+$("#paste-code").addEventListener("click", () => pasteFromClipboard(true));
+window.addEventListener("focus", async () => {
+  try {
+    if ((await navigator.permissions?.query({ name: "clipboard-read" }))?.state === "granted") pasteFromClipboard(false);
+  } catch {}
+});
 function setOtp(digits) {
   otpBoxes.forEach((box, i) => (box.value = digits[i] ?? ""));
   $("#code").value = otpValue();

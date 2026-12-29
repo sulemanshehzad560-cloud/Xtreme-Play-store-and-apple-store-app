@@ -5,6 +5,7 @@ import { DEMO } from "@/lib/demo";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { t } from "@/lib/i18n";
+import { useClipboardCode } from "@/lib/useClipboardCode";
 
 /** Adds or changes the account's verified mobile number (required before booking). */
 export default function AddPhone() {
@@ -32,6 +33,8 @@ export default function AddPhone() {
       setBusy(false);
     }
   }
+
+  useClipboardCode(Boolean(sentTo), setCode);
 
   return (
     <Screen edges={["left", "right"]}>

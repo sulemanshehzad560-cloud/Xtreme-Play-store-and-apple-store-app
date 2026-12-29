@@ -348,6 +348,7 @@ export const AR: Record<string, string> = {
   "Sent by SMS to": "أُرسل برسالة نصية إلى",
   "Open WhatsApp to see your code from Xtreme. Tap \"Copy code\" and come back here.": "افتح واتساب لرؤية رمزك من Xtreme. اضغط \"نسخ الرمز\" ثم عد إلى هنا.",
   "Didn't get it on WhatsApp? Send by SMS instead": "لم يصلك على واتساب؟ أرسله برسالة نصية",
+  "Paste code": "لصق الرمز",
   "We'll send a 6-digit code by WhatsApp or SMS to verify it.": "سنرسل لك رمزاً من 6 أرقام عبر واتساب أو رسالة نصية للتحقق منه.",
   "You're all set! ✨": "كل شيء جاهز! ✨",
   "{0} · {1}\nYour home is about to sparkle. Our team will arrive ready to make it shine, and we'll keep you posted every step of the way.": "{0} · {1}\nمنزلك على موعد مع اللمعان. سيصل فريقنا جاهزاً ليجعله يتألق، وسنبقيك على اطلاع في كل خطوة.",

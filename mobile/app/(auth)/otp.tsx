@@ -6,6 +6,7 @@ import { useAuth } from "@/lib/auth";
 import { DEMO } from "@/lib/demo";
 import { colors, fonts, radius, space } from "@/lib/theme";
 import { t } from "@/lib/i18n";
+import { useClipboardCode } from "@/lib/useClipboardCode";
 
 export default function Otp() {
   const params = useLocalSearchParams<{ phone: string; channel?: "whatsapp" | "sms" }>();
@@ -44,6 +45,12 @@ export default function Otp() {
       setBusy(false);
     }
   }
+
+  // WhatsApp codes can't be autofilled like SMS: pick up the code copied with "Copy code".
+  const pasteCode = useClipboardCode(!busy, (c) => {
+    setCode(c);
+    void submit(c);
+  });
 
   return (
     <Screen
@@ -104,6 +111,9 @@ export default function Otp() {
           <RNText style={{ fontSize: 20 }}>💬</RNText>
           <Text variant="small" style={{ flex: 1, color: "#13703F" }}>
             {t("Open WhatsApp to see your code from Xtreme. Tap \"Copy code\" and come back here.")}
+          </Text>
+          <Text variant="small" style={{ color: "#13703F", fontFamily: fonts.bold }} onPress={() => void pasteCode()}>
+            {t("Paste code")}
           </Text>
         </View>
       ) : null}
