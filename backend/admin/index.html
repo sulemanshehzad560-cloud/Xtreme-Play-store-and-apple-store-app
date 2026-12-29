@@ -11,50 +11,58 @@
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <!-- Sign in -->
+  <!-- Sign in: dark glass card over gold light streaks -->
   <section id="login" class="login hidden">
-    <aside class="login-brand">
-      <div class="lb-top"><img src="/brand/logo.png" alt="" /><div><b>XTREME</b><small>Facilities Management</small></div></div>
-      <div class="lb-copy">
-        <span class="eyebrow">Xtreme Dispatch</span>
-        <h1>Every job, team and payment <em>in one place.</em></h1>
-        <p>The office dashboard for Xtreme-Cleaning Partner: confirm bookings, assign teams, follow them live and get paid.</p>
-        <ul class="lb-points">
-          <li><span>◎</span><div><b>Live dispatch</b><small>See every team on the map as they work</small></div></li>
-          <li><span>◈</span><div><b>Payments &amp; deposits</b><small>Card, Apple Pay and cash, all in one view</small></div></li>
-          <li><span>⛭</span><div><b>Suppliers</b><small>Partner companies follow their own team</small></div></li>
-        </ul>
-      </div>
-      <p class="lb-foot">Raising standards, redefining cleanliness and delivering excellence.</p>
-    </aside>
-    <div class="login-main">
-      <div class="login-card">
-        <img src="/brand/logo.png" alt="Xtreme" class="login-logo" />
-        <div id="login-step-phone">
-          <h2>Welcome back</h2>
-          <p class="muted">Sign in with your office or supplier mobile number. We'll send you a 6-digit code on WhatsApp.</p>
-        </div>
-        <div id="login-step-code" class="hidden">
-          <h2>Enter your code</h2>
-          <p class="muted">Sent to <b id="code-sent-to"></b> on WhatsApp (or SMS). <button type="button" class="link" id="change-number">Change number</button></p>
-        </div>
-        <form id="phone-form">
-          <label for="phone">Mobile number</label>
-          <div class="phone-field"><span class="cc">🇦🇪 UAE</span><input id="phone" inputmode="tel" autocomplete="tel" placeholder="050 123 4567" required /></div>
-          <button class="btn primary block lg" type="submit" id="send-code"><span>Send code</span></button>
-        </form>
-        <form id="code-form" class="hidden">
-          <div class="otp" id="otp" aria-label="6-digit code">
-            <input inputmode="numeric" maxlength="1" autocomplete="one-time-code" aria-label="Digit 1" /><input inputmode="numeric" maxlength="1" aria-label="Digit 2" /><input inputmode="numeric" maxlength="1" aria-label="Digit 3" /><input inputmode="numeric" maxlength="1" aria-label="Digit 4" /><input inputmode="numeric" maxlength="1" aria-label="Digit 5" /><input inputmode="numeric" maxlength="1" aria-label="Digit 6" />
+    <svg class="lx-streaks" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs>
+        <linearGradient id="lx-g1" x1="0" x2="1"><stop offset="0" stop-color="#e3c169" stop-opacity="0"/><stop offset=".55" stop-color="#f6de9e" stop-opacity=".9"/><stop offset="1" stop-color="#e3c169" stop-opacity="0"/></linearGradient>
+        <linearGradient id="lx-g2" x1="0" x2="1"><stop offset="0" stop-color="#9c7a2e" stop-opacity="0"/><stop offset=".5" stop-color="#c79a33" stop-opacity=".7"/><stop offset="1" stop-color="#9c7a2e" stop-opacity="0"/></linearGradient>
+        <filter id="lx-blur" filterUnits="userSpaceOnUse" x="-300" y="-300" width="2200" height="1500"><feGaussianBlur stdDeviation="6"/></filter>
+      </defs>
+      <path d="M-100 620 C 300 380, 700 760, 1700 260" stroke="url(#lx-g1)" stroke-width="3" fill="none"/>
+      <path d="M-100 640 C 320 420, 720 800, 1700 300" stroke="url(#lx-g2)" stroke-width="26" fill="none" filter="url(#lx-blur)" opacity=".55"/>
+      <path d="M-100 160 C 400 40, 900 420, 1700 120" stroke="url(#lx-g2)" stroke-width="2" fill="none" opacity=".8"/>
+      <path d="M-100 200 C 420 90, 920 470, 1700 170" stroke="url(#lx-g1)" stroke-width="40" fill="none" filter="url(#lx-blur)" opacity=".18"/>
+      <path d="M-100 820 C 500 640, 1000 980, 1700 700" stroke="url(#lx-g1)" stroke-width="1.5" fill="none" opacity=".7"/>
+      <path d="M200 -50 C 520 300, 380 600, 760 950" stroke="url(#lx-g2)" stroke-width="1.2" fill="none" opacity=".45"/>
+    </svg>
+    <div class="lx-wrap">
+      <div class="lx-shard lx-shard-tl" aria-hidden="true"></div>
+      <div class="lx-shard lx-shard-br" aria-hidden="true"></div>
+      <div class="lx-frame">
+        <div class="login-card lx-card">
+          <div class="lx-brand"><img src="/brand/logo.png" alt="Xtreme" class="login-logo" /><div><b>XTREME</b><small>Dispatch</small></div></div>
+          <div id="login-step-phone">
+            <h2>Welcome <em>Back</em></h2>
+            <p class="muted">Sign in with your office or supplier mobile number. We'll send a 6-digit code on WhatsApp.</p>
           </div>
-          <input id="code" type="hidden" />
-          <button class="btn primary block lg" type="submit" id="verify-code"><span>Sign in</span></button>
-          <p class="resend muted">Didn't get it? <button type="button" class="link" id="resend" disabled>Resend in <span id="resend-in">30</span>s</button></p>
-        </form>
-        <p id="login-error" class="error" role="alert"></p>
-        <div class="login-trust"><span>🔒 Secured connection</span><span>Office &amp; supplier access only</span></div>
+          <div id="login-step-code" class="hidden">
+            <h2>Verify <em>identity</em></h2>
+            <p class="muted">Enter the 6-digit code sent to <b id="code-sent-to"></b> on WhatsApp. <button type="button" class="link" id="change-number">Change number</button></p>
+          </div>
+          <form id="phone-form">
+            <label for="phone">Mobile number</label>
+            <div class="phone-field"><span class="cc">🇦🇪 +971</span><input id="phone" inputmode="tel" autocomplete="tel" placeholder="050 123 4567" required /></div>
+            <button class="btn primary block lg lx-cta" type="submit" id="send-code"><span>Send code &nbsp;→</span></button>
+          </form>
+          <form id="code-form" class="hidden">
+            <div class="vault" id="vault" aria-hidden="true">
+              <svg class="vault-wires" viewBox="0 0 600 160" preserveAspectRatio="none"><path data-i="0" d="M300 84 C300 128 50 112 50 160" /><path data-i="1" d="M300 84 C300 128 150 112 150 160" /><path data-i="2" d="M300 84 C300 128 250 112 250 160" /><path data-i="3" d="M300 84 C300 128 350 112 350 160" /><path data-i="4" d="M300 84 C300 128 450 112 450 160" /><path data-i="5" d="M300 84 C300 128 550 112 550 160" /></svg>
+              <div class="vault-lock"><span class="vault-ring"></span><span class="vault-core"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path class="shackle" d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span></div>
+            </div>
+            <div class="otp" id="otp" aria-label="6-digit code">
+              <input inputmode="numeric" maxlength="1" autocomplete="one-time-code" aria-label="Digit 1" /><input inputmode="numeric" maxlength="1" aria-label="Digit 2" /><input inputmode="numeric" maxlength="1" aria-label="Digit 3" /><input inputmode="numeric" maxlength="1" aria-label="Digit 4" /><input inputmode="numeric" maxlength="1" aria-label="Digit 5" /><input inputmode="numeric" maxlength="1" aria-label="Digit 6" />
+            </div>
+            <input id="code" type="hidden" />
+            <p class="resend muted">Didn't get a code? <button type="button" class="link" id="resend" disabled>Resend in <span id="resend-in">30</span>s</button></p>
+            <button class="btn primary block lg lx-cta" type="submit" id="verify-code"><span>Verify identity</span></button>
+          </form>
+          <p id="login-error" class="error" role="alert"></p>
+          <div class="lx-divider"><span>Office &amp; supplier access only</span></div>
+          <div class="login-trust"><span>🔒 Encrypted connection</span><span>Abu Dhabi · UAE</span></div>
+        </div>
       </div>
-      <p class="fine">© Xtreme Facilities Management · Abu Dhabi</p>
+      <p class="fine">© Xtreme Facilities Management</p>
     </div>
   </section>
 
@@ -93,6 +101,7 @@
       <button class="icon-btn bell" id="bell" aria-label="Messages"><em id="bell-badge" class="badge hidden"></em></button>
       <div class="avatar-chip" id="avatar-chip"><span class="avatar" id="me-initials"></span></div>
     </header>
+    <div class="glass-stage">
     <div class="quick admin-only" id="quick">
       <button class="qa qa-1" data-quick="refresh" title="Refresh"><span>⟳</span><small>Refresh</small></button>
       <button class="qa qa-2" data-quick="tab:map" title="Live map"><span>◎</span><small>Live map</small></button>
@@ -325,6 +334,7 @@
         </section>
       </div>
     </main>
+    </div>
     </div>
   </section>
 

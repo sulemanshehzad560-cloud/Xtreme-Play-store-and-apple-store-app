@@ -106,9 +106,21 @@ const busy = (btn, on) => {
   btn.disabled = on;
 };
 const otpValue = () => otpBoxes.map((i) => i.value).join("");
+/** Lights one wire to the lock per digit typed; all six open the lock. */
+function syncVault() {
+  const v = $("#vault");
+  if (!v) return;
+  otpBoxes.forEach((box, i) => {
+    v.querySelector(`path[data-i="${i}"]`)?.classList.toggle("lit", Boolean(box.value));
+    box.classList.toggle("filled", Boolean(box.value));
+  });
+  v.classList.toggle("open", otpValue().length === 6);
+}
+document.querySelector("#otp")?.addEventListener("input", syncVault);
 function setOtp(digits) {
   otpBoxes.forEach((box, i) => (box.value = digits[i] ?? ""));
   $("#code").value = otpValue();
+  syncVault();
   otpBoxes[Math.min(digits.length, 5)].focus();
   if (digits.length === 6) $("#code-form").requestSubmit();
 }

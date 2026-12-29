@@ -55,7 +55,6 @@ export function applyIcons(root = document) {
     const name = b.dataset.quick.replace("tab:", "");
     if (span && P[name]) span.innerHTML = icon(name, 18);
   });
-  ["map", "payments", "suppliers"].forEach((name, i) => set(`.lb-points li:nth-child(${i + 1}) > span`, name, 19));
   set(".search > span", "search", 17);
   const menu = root.querySelector("#menu-btn");
   if (menu) menu.innerHTML = icon("menu", 19);
